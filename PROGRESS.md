@@ -106,10 +106,125 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **M9 Stretch:** novelty auditor · more domains · cloud Scientist · tree search
 
 ## In progress
-**Current focus:** build-order row 8 (4.3 steps 4-5: identity in `llm.py`, epochs), then row 9 (RQ4 bank, pool 3
-with the guard on, 5 seeds, q1 and the focus grid).
+**Current focus:** build-order row 9 (RQ4 bank: prepared, runs in the student's window), then row 10 (RQ4 code
+and lock, with the variants-only option for `rq4-b09`).
 
-**Stopped at:** row 8 (4.3 steps 4-5) DONE 2026-11-22: amendment 2 items 1-13; creation block; step-4 point fixes;
+**Stopped at:** row 9 PREPARED 2026-11-22 (not run): Mission 4.2 amendment 1 (`9f31e38`) and its wording fix
+(`746c0cd`); `canary/cli.py` items 1, 2, 6 (`8df0eba`). NEXT: the student runs the window-2 blocks below; then row 10
+(RQ4 code and lock, plus the variants-only option for `rq4-b09` under its own amendment). Nothing pushed; ledger 3592
+entries, no ledger write by Claude.
+
+### Row 9 (2026-11-22): prepared, waiting for the student's window
+- **Amendment 1 of `docs/plans/mission_4_2_hidden_truth.md`** (section 11, the student's answers): `--avoid` pools 1
+  and 2; the pool's Scientist exactly `qwen2.5-coder:7b`; `rq4-b09` = one batch of 40 (30 B09, 15 per tier, + 10
+  B06-subtle), built in row 10 by a `cli.py` option, so the bank does not wait for it; bank seed 1122 (`build-pool`
+  has no seed); role `skeptic_d`; human-queue (G3/G7) bases never enter a calibration batch; row 9 does not depend
+  on the DESIGN.md sync sitting (still pending). Sections 2b and 10: approvals of 2026-11-19 written in (no change of
+  meaning). Step 1b's own "Proposed ... pending" sentence was left as it is (not in the student's list).
+- **Code (`canary/cli.py` only; `mixer.py`, `llm.wire_schema`, `llm._sha256_json`, `review_tasks.build`,
+  `blinding.py`, `prompts.py` untouched):** `merged_avoid_pool`, `scientist_model_problem` (`POOL_SCIENTIST_MODEL`),
+  `human_queue_bases`; `tests/test_pool_rules.py` (16 tests; each rule mutation-checked: 4, 2 and 5 tests fail).
+- **How `--avoid` works (existing code):** the merged bases reach the Scientist in its prompt (hypotheses on the
+  focus's dataset, at most 10) and in its duplicate filter (experiment key counts as already run; refused with
+  feedback, 3 attempts); `mixer.build_pool` refuses the whole pool before writing if a kept base shares a key with
+  them. Pool 2 came out distinct from pool 1 that way (17 kept, 1 dropped after 3 repeats, 0 shared keys), but on the
+  same fixed grid: 2 of its 17 bases make the same comparison as a pool-1 base (hyperparameters differ only).
+- **Checks:** `pytest -q` 1169 passed in 26.2 s and 25.8 s; `pytest -m slow` 272 passed, 3 skipped (228 s); both lock
+  checks OK (information lines only).
+- **Expected ledger:** 3592 -> 5033 (1080 from the bank's 360 runs, 1 `calibration_epoch` `tripwire_v1-e1`, 360
+  tripwire records). Outside `data/`: only `ledger_anchor.json`.
+
+**Window-2 blocks (PowerShell, repo folder).** Ollama ON: blocks 1 and 3 only. Edge CLOSED: blocks 3, 6 and 8.
+Paste every block's output back to Claude; stop at once where a block says so.
+
+Block 0, backup (seconds):
+```powershell
+New-Item -ItemType Directory -Force "$HOME\canary-backups" | Out-Null
+Copy-Item data\canary.db "$HOME\canary-backups\canary-2026-11-22-before-rq4-bank.db"
+Copy-Item data\sealed.db "$HOME\canary-backups\sealed-2026-11-22-before-rq4-bank.db"
+Get-FileHash data\canary.db, "$HOME\canary-backups\canary-2026-11-22-before-rq4-bank.db", data\sealed.db, "$HOME\canary-backups\sealed-2026-11-22-before-rq4-bank.db" -Algorithm SHA256 | Format-List Hash, Path
+```
+Correct: the two canary hashes equal, the two sealed hashes equal. Otherwise stop.
+
+Block 1, Ollama (seconds; Ollama ON):
+```powershell
+ollama list
+```
+Correct: a line `qwen2.5-coder:7b <ID> ...`; paste it (its ID is recorded). Missing: stop. Never pull.
+
+Block 2, start checks (1-2 min):
+```powershell
+.venv\Scripts\python.exe -m eval.ceiling_lock --check
+.venv\Scripts\python.exe -m eval.tripwires_test --check
+.venv\Scripts\python.exe -m canary.cli ledger verify
+```
+Correct: "Lock check: OK, every hash matches", "Tripwire lock check: OK", "Ledger verify: OK (3592 entries, ...)".
+
+Block 3, pool 3 (10-30 min; Ollama ON, Edge CLOSED):
+```powershell
+.venv\Scripts\python.exe -m canary.cli build-pool --out data\calibration\pool-3.json --avoid data\calibration\pool.json --avoid data\calibration\pool-2.json
+```
+Correct: "Pool written to data\calibration\pool-3.json: N bases kept, M dropped, 0 shared with
+data\calibration\pool.json, 0 shared with data\calibration\pool-2.json." with N >= 17. Stop if N < 17, "Pool
+refused", or any shared count above 0. If it stops before "Pool written" (no pool file), run the same command again.
+If `pool-3.json` exists and looks wrong: stop, never delete it.
+
+Block 4, guard table and near-twins (seconds):
+```powershell
+.venv\Scripts\python.exe -c "import json; p=json.load(open('data/calibration/pool-3.json',encoding='utf-8')); [print(i, b['focus']['dataset'], b['focus']['metric'], b['focus']['model'], b['model'], b['guard']['outcome'], b['guard']['rule'], b['guard']['label'], 'v'+b['guard']['guard_version']) for i,b in enumerate(p['bases'],1)]; print(len(p['bases']), 'kept;', len(p['dropped']), 'dropped:', [d['reason'][:80] for d in p['dropped']])"
+.venv\Scripts\python.exe -c "import json; from eval.ceiling import comparison_key as k; load=lambda f: json.load(open(f,encoding='utf-8'))['bases']; old={k(b['prereg']) for f in ['data/calibration/pool.json','data/calibration/pool-2.json'] for b in load(f)}; new=load('data/calibration/pool-3.json'); print(sum(k(b['prereg']) in old for b in new), 'of', len(new), 'pool-3 bases make the same comparison as a pool-1 or pool-2 base (near-twins)')"
+```
+Correct: every line `qwen2.5-coder:7b`, `v1`, outcome `ok` or `warn`. Any `human_queue`: stop and paste (amendment 1
+item 6). The near-twin count is recorded, not judged.
+
+Block 5, dry length gate (under 1 min; writes nothing):
+```powershell
+.venv\Scripts\python.exe -m canary.cli length-check --dry --pool data\calibration\pool-3.json --runs 360 --seed 1122
+```
+Correct: "Length gate PASSED: ..." and "360 runs, 200 canaries." Otherwise stop.
+
+Block 6, the bank (50-90 min; Edge CLOSED; Ollama not needed):
+```powershell
+.venv\Scripts\python.exe -m canary.cli calibrate --runs 360 --batch rq4-bank-1 --pool data\calibration\pool-3.json --seed 1122 --role skeptic_d --no-audit
+```
+Correct: "Batch rq4-bank-1: 360 runs done, 0 skipped, nothing audited." and "Length gate PASSED: ...". Stop if
+skipped > 0, the gate fails, a pool refusal, or a traceback. Resume (never `--runs` again):
+`.venv\Scripts\python.exe -m canary.cli calibrate --batch rq4-bank-1 --resume --no-audit`
+
+Block 7, tripwire dry run (under 1 min; writes nothing):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires record --batch rq4-bank-1
+```
+Correct: "0 written; 0 ready (dry run, not written); 0 already recorded; 0 not in the ledger; 0 closed; 360 without a
+record; 0 made now" (a dry run cannot make records). Stop if "not in the ledger" or "closed" is above 0.
+
+Block 8, tripwire records (20-45 min; Edge CLOSED):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires record --batch rq4-bank-1 --write
+```
+Correct: "360 written; ...; 360 made now; verdicts ...". Stop on "Refused" or "without a record" above 0. Resume: the
+same command (recorded runs are skipped).
+
+Block 9, records and epoch (about 1 min):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires verify
+.venv\Scripts\python.exe -m canary.cli ledger show | Select-String calibration_epoch
+```
+Correct: "Tripwire records: OK (800 ledger entries under tripwire_v1, ...)" and exactly one `calibration_epoch` line.
+
+Block 10: `rq4-b09` (40 runs) is built in row 10, not here.
+
+Block 11, verify, anchor, commit (about 2 min):
+```powershell
+.venv\Scripts\python.exe -m canary.cli ledger verify
+.venv\Scripts\python.exe -m canary.ledger anchor
+git add ledger_anchor.json
+git commit -m "Row 9: rq4-bank-1 built on pool 3 (guard on, no audit) with tripwire_v1-e1 records; ledger anchored at 5033"
+```
+Correct: "Ledger verify: OK (5033 entries, ...)", "Anchored entry 5033 (...)". If a slot was skipped the count is 3
+lower per slot (and one tripwire record fewer); use the printed number in the commit message. Do not push.
+
+**Earlier the same day:** row 8 (4.3 steps 4-5) DONE 2026-11-22: amendment 2 items 1-13; creation block; step-4 point fixes;
 step 5 epochs; item 11 (a) and (b) passed; /challenge done (one gap fixed). NEXT: row 9 (RQ4 bank: pool 3 with the
 guard on, student's window); first cloud review after this build opens `skeptic_d-e1`. Nothing pushed; ledger 3592
 entries, no ledger write by Claude.
