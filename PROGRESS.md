@@ -492,6 +492,21 @@ same task; that the result holds for other prompts, settings, models or a later 
 - **Step 5 not built:** amendment 2 item 7a needs run-creation fields recorded by `canary/scientist.py`
   (`record_ran`, `run_locked`), outside item 1 and steps 4-5; and item 7a's "found while writing" points (ii)
   (the interim sentinel's pre-epoch runs) and (iii) (how creation fields meet an epoch) need the student's answer.
+- **Item 11 (a), passed (temporary copy of `data/canary.db`; run IDs from `eval/results/ceiling/lock_manifest.json`,
+  no sealed table):** 120 of 120 stored prompt hashes reproduced; 120 of 120 old rows found by `legacy_cache_key`; 0 of
+  240 found by the new key (epochs `skeptic_d-e1`, `skeptic_d-e2`); 1005 cache rows before and after, table definition
+  and every row byte-identical; the real `data/canary.db` SHA-256 unchanged. **Item 11 (b) not run yet:** the one
+  allowed sealed-table run is kept for step 5, which changes `trust.py` (step 4 changes nothing `trust` reads).
+- **/challenge of step 4:** six mutants of `llm.py` (key ignores identity; no epoch refusal; missing server model
+  accepted; different server model accepted; local digest mismatch accepted; identity not a stop kind) each make
+  `tests/test_identity.py` or `tests/test_cloud.py` fail (5, 2, 1, 3, 1, 6 failures): no check passes trivially. No
+  code fix needed. Left for the student: (1) the Ollama digest is read once per session, so a tag re-pulled in the
+  middle of a session is not seen until the next session; amendment 2 item 10's "a reply is checked against that
+  digest" overstates it (an Ollama reply carries no digest; only the session's digest is compared with the epoch's);
+  (2) if Ollama is down, `resolve` fails first with kind `timeout_or_server` (existing behaviour: failed audits stored,
+  kept apart in reports), not kind `identity` as item 10 says; (3) an audit served from the cloud cache has no
+  `model_identity` (a cache hit has no reply metadata; its key carries the epoch); (4) `cli cloud-smoke --send` and
+  `eval/cue_probe.py` on a cloud role are refused until callers get an epoch.
 
 ## Mission 4.3 sitting 1, step 2 run (2026-11-21, Opus, after the student's "go")
 - **Student's answers with the go:** the sealed table is read for this run only, only through `trust`, only for arm L
