@@ -30,9 +30,16 @@ class FakeProvider:
         self.events = []  # ("generate", model) and ("unload", model), in order
         self.calls = []
         self.seed_offsets = []
+        self.digests = {}  # tag -> digest; a test may change one to play a re-pulled tag
+        self.digest_reads = 0
 
     def installed_models(self):
         return self.installed
+
+    def model_digest(self, model):
+        """Amendment 2: a local provider names the weights' digest; the fake derives one from the tag."""
+        self.digest_reads += 1
+        return self.digests.get(model, f"sha256:fake-{model}")
 
     def generate(self, model, prompt, system, schema, temperature, timeout_s, seed_offset=0):
         self.events.append(("generate", model))
@@ -339,7 +346,7 @@ class FakeOllamaClient:
         return types.SimpleNamespace(response=GOOD)
 
     def list(self):
-        return types.SimpleNamespace(models=[types.SimpleNamespace(model="sci:1")])
+        return types.SimpleNamespace(models=[types.SimpleNamespace(model="sci:1", digest="sha256:abc")])
 
 
 class BrokenOllamaClient(FakeOllamaClient):

@@ -717,8 +717,11 @@ def repeat_sample(table: sealed.SealedTable, led: ledger.Ledger, batch: str, n: 
 
 
 def repeat_pass(client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable, batch: str, reviewer: str, n: int,
-                seed: int, directory: Path = mixer.RESCORE_DIR, runs_dir: Path = sandbox.RUNS_DIR) -> dict[str, dict]:
+                seed: int, directory: Path = mixer.RESCORE_DIR, runs_dir: Path = sandbox.RUNS_DIR,
+                epoch: str | None = None) -> dict[str, dict]:
     """Ask the same `n` sampled runs again for each of the reviewer's roles, cache bypassed; append one record per run.
+
+    `epoch` reaches every call (amendment 2 of `docs/plans/mission_4_3_drift.md`; a cloud role is refused without one).
 
     Reported only, deciding nothing (outline section 5). Safe to run again: finished records are skipped, and a stop
     at the daily limit records nothing for the run that was not answered.
@@ -739,7 +742,7 @@ def repeat_pass(client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable, 
                 with path.open("a", encoding="utf-8") as f:
                     f.write(json.dumps({**record, "sample_seed": seed, "sample_size": n}) + "\n")
 
-        skeptic.rescore(client, led, role, sample, runs_dir, finished.get(role, set()), store)
+        skeptic.rescore(client, led, role, sample, runs_dir, finished.get(role, set()), store, epoch=epoch)
         if tally.get("call_failed"):
             break  # a limit or outage: the next role would hit it too
     client.release()

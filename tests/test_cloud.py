@@ -31,6 +31,9 @@ CFG = {
 }
 
 
+EPOCH = "skeptic_d-e1"  # amendment 2: a cloud call needs the caller's epoch ID
+
+
 def ok_body(content=GOOD_REPLY, finish="stop", **extra) -> bytes:
     return json.dumps({"id": "resp-1", "model": "vendor/model-x-2026", "choices": [
         {"message": {"role": "assistant", "content": content, **extra}, "finish_reason": finish}],
@@ -91,7 +94,7 @@ def generate(provider, prompt="p", system="s", schema=SCHEMA, **kw):
 
 def test_the_model_id_reaches_the_provider_unchanged(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path)
-    result = make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA)
+    result = make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     assert result.model == "vendor/model-x" and result.data == {"n": 1}
     assert transport.requests[0]["body"]["model"] == "vendor/model-x"  # no ":latest", no fallback
 
@@ -101,7 +104,7 @@ def test_a_model_off_the_allow_list_is_refused_without_a_call(tmp_path, key):
     cfg["roles"]["skeptic_d"]["model"] = "vendor/paid-model"
     provider, transport, _ = make_provider(tmp_path)
     with pytest.raises(llm.LLMError, match="allow-list") as caught:
-        make_client(tmp_path, provider, cfg).call("skeptic_d", "p", SCHEMA)
+        make_client(tmp_path, provider, cfg).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     assert caught.value.kind == llm.KIND_CONFIG and transport.requests == []
 
 
@@ -358,20 +361,20 @@ def test_the_daily_token_budget_counts_reported_usage(tmp_path, key):
 def test_a_stop_kind_is_not_retried_by_the_wrapper(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path, [(429, {}, b"{}")] * 3)
     with pytest.raises(llm.LLMError) as caught:
-        make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA)
+        make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     assert caught.value.kind == llm.KIND_RATE_LIMITED and len(transport.requests) == 1
 
 
 def test_a_refused_request_is_not_retried_inside_one_call(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path, [(400, {}, b'{"error": "bad"}')] * 3)
     with pytest.raises(llm.LLMError) as caught:
-        make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA)
+        make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     assert caught.value.kind == llm.KIND_REQUEST_REFUSED and len(transport.requests) == 1
 
 
 def test_an_invalid_reply_is_still_retried_with_the_problem_named(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path, [(200, {}, ok_body("junk")), (200, {}, ok_body())])
-    assert make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA).attempts == 2
+    assert make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA, epoch=EPOCH).attempts == 2
     assert "rejected" in transport.requests[1]["body"]["messages"][-1]["content"]
 
 
@@ -379,7 +382,7 @@ def test_the_queue_asks_nothing_more_of_a_model_after_a_daily_stop(tmp_path, key
     provider, transport, _ = make_provider(tmp_path, [(429, {}, b"{}")])
     queue = llm.ModelQueue(make_client(tmp_path, provider))
     for prompt in "abc":
-        queue.add("skeptic_d", prompt, SCHEMA)
+        queue.add("skeptic_d", prompt, SCHEMA, epoch=EPOCH)
     results = queue.run()
     assert [r.error_kind for r in results] == [llm.KIND_RATE_LIMITED] * 3 and len(transport.requests) == 1
 
@@ -389,7 +392,7 @@ def test_the_queue_asks_nothing_more_of_a_model_after_a_daily_stop(tmp_path, key
 def test_every_attempt_is_logged_without_the_key_or_any_header(tmp_path, key):
     provider, _, _ = make_provider(tmp_path, [(429, {"retry-after": "1", "x-ratelimit-limit-tokens": "8000",
                                                      "set-cookie": "secret"}, b"{}")])
-    make_client(tmp_path, provider).call("skeptic_d", "the prompt", SCHEMA, system="sys")
+    make_client(tmp_path, provider).call("skeptic_d", "the prompt", SCHEMA, system="sys", epoch=EPOCH)
     text = (tmp_path / "calls.jsonl").read_text(encoding="utf-8")
     assert KEY not in text and "Bearer" not in text and "set-cookie" not in text
     first, second = [json.loads(line) for line in text.splitlines()]
@@ -404,49 +407,49 @@ def test_every_attempt_is_logged_without_the_key_or_any_header(tmp_path, key):
 
 def test_role_options_reach_the_request(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path)
-    make_client(tmp_path, provider).call("skeptic_d_checklist", "p", SCHEMA)  # an alias gets its target's options
+    make_client(tmp_path, provider).call("skeptic_d_checklist", "p", SCHEMA, epoch=EPOCH)  # an alias gets its target's options
     body = transport.requests[0]["body"]
     assert (body["reasoning_effort"], body["max_completion_tokens"]) == ("low", 500)
 
 
 def test_cache_keys_without_an_endpoint_are_exactly_as_before():
     old = hashlib.sha256(json.dumps(["m", "p", "s", SCHEMA, 0.0], sort_keys=True).encode("utf-8")).hexdigest()
-    assert llm.Cache.key("m", "p", "s", SCHEMA, 0.0) == old
-    low = llm.Cache.key("m", "p", "s", SCHEMA, 0.0, {"provider": "a", "base_url": "u", "options": {"reasoning_effort": "low"}})
-    high = llm.Cache.key("m", "p", "s", SCHEMA, 0.0, {"provider": "a", "base_url": "u", "options": {"reasoning_effort": "high"}})
-    other = llm.Cache.key("m", "p", "s", SCHEMA, 0.0, {"provider": "b", "base_url": "u", "options": {"reasoning_effort": "low"}})
+    assert llm.legacy_cache_key("m", "p", "s", SCHEMA, 0.0) == old
+    low = llm.legacy_cache_key("m", "p", "s", SCHEMA, 0.0, {"provider": "a", "base_url": "u", "options": {"reasoning_effort": "low"}})
+    high = llm.legacy_cache_key("m", "p", "s", SCHEMA, 0.0, {"provider": "a", "base_url": "u", "options": {"reasoning_effort": "high"}})
+    other = llm.legacy_cache_key("m", "p", "s", SCHEMA, 0.0, {"provider": "b", "base_url": "u", "options": {"reasoning_effort": "low"}})
     assert len({old, low, high, other}) == 4
 
 
 def test_changing_the_schema_mode_does_not_reuse_a_stored_reply(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path)
-    make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA)
+    make_client(tmp_path, provider).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     cfg = copy.deepcopy(CFG)
     cfg["providers"]["cloudy"]["schema_mode"] = "json_object"
     other, transport2, _ = make_provider(tmp_path, entry=cfg["providers"]["cloudy"])
-    assert not make_client(tmp_path, other, cfg).call("skeptic_d", "p", SCHEMA).cached and len(transport2.requests) == 1
+    assert not make_client(tmp_path, other, cfg).call("skeptic_d", "p", SCHEMA, epoch=EPOCH).cached and len(transport2.requests) == 1
 
 
 def test_a_provider_timeout_replaces_the_ollama_timeouts(tmp_path, key):
     cfg = copy.deepcopy(CFG)
     cfg["providers"]["cloudy"]["timeout_s"] = 77
     provider, transport, _ = make_provider(tmp_path, entry=cfg["providers"]["cloudy"])
-    make_client(tmp_path, provider, cfg).call("skeptic_d", "p", SCHEMA)
+    make_client(tmp_path, provider, cfg).call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
     assert transport.requests[0]["timeout_s"] == 77
 
 
 def test_a_cloud_reply_is_cached_under_the_endpoint_key(tmp_path, key):
     provider, transport, _ = make_provider(tmp_path)
     client = make_client(tmp_path, provider)
-    client.call("skeptic_d", "p", SCHEMA)
-    assert client.call("skeptic_d", "p", SCHEMA).cached and len(transport.requests) == 1
+    client.call("skeptic_d", "p", SCHEMA, epoch=EPOCH)
+    assert client.call("skeptic_d", "p", SCHEMA, epoch=EPOCH).cached and len(transport.requests) == 1
 
 
 def test_the_context_guard_uses_the_providers_size(tmp_path, key):
     """(8000 context - 500 output) * 3 = 22500 characters, counting the system prompt."""
     provider, transport, _ = make_provider(tmp_path)
     client = make_client(tmp_path, provider)
-    client.call("skeptic_d", "x" * 22499, SCHEMA, system="s")
+    client.call("skeptic_d", "x" * 22499, SCHEMA, system="s", epoch=EPOCH)
     with pytest.raises(llm.LLMError, match="may not fit") as caught:
-        client.call("skeptic_d", "y" * 22500, SCHEMA, system="s")
+        client.call("skeptic_d", "y" * 22500, SCHEMA, system="s", epoch=EPOCH)
     assert caught.value.kind == llm.KIND_PROMPT_TOO_LARGE and len(transport.requests) == 1

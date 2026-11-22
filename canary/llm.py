@@ -9,6 +9,12 @@ Why the model switching lives here: 6 GB of VRAM fits one model. Every path to a
 Cloud roles (the ceiling check, docs/plans/cloud_ceiling_check_outline.md) go through `OpenAIStyleProvider`: one
 POST request per attempt with the standard library, paced, rationed per day, and logged line by line. The key is read
 by its variable name from `.env` at the first call and is never printed, logged or stored.
+
+Reviewer identity (Mission 4.3 steps 4-5, `docs/plans/mission_4_3_drift.md` amendment 2): every cache key carries
+an identity part, the model digest for an Ollama role and the caller's epoch ID for a cloud role, so a reply stored
+under another model or epoch can never be served. A reply's model identity is checked against the one the caller
+expects; a missing or different one raises kind `identity`, which stops the pass and stores nothing. This module never
+reads the ledger: the caller supplies the epoch and the expected model identity.
 """
 from __future__ import annotations
 
@@ -57,13 +63,18 @@ KIND_RATE_LIMITED = "rate_limited"
 KIND_ACCESS = "access"
 KIND_CONFIG = "config"
 KIND_REQUEST_REFUSED = "request_refused"
-STOP_KINDS = frozenset({KIND_RATE_LIMITED, KIND_ACCESS, KIND_CONFIG})
+# The reviewer is not the one the caller's epoch names (another Ollama digest or cloud server model, none at all, or
+# no epoch for a cloud call), or Ollama could not be asked for the digest. Says nothing about the run: the pass stops
+# and nothing is stored (amendment 2, items 4, 5 and 10).
+KIND_IDENTITY = "identity"
+STOP_KINDS = frozenset({KIND_RATE_LIMITED, KIND_ACCESS, KIND_CONFIG, KIND_IDENTITY})
 # Not retried inside one call: the same request would fail the same way and spend daily quota. Running the command
 # again is the retry (the ceiling check's "retried once" rule).
 NO_RETRY_KINDS = STOP_KINDS | {KIND_REQUEST_REFUSED}
 
 ENV_PATH = config.ROOT / ".env"  # read at call time, so tests can point it elsewhere
 CALL_LOG_PATH = config.DATA_DIR / "cloud" / "calls.jsonl"  # data/ is in .gitignore
+IDENTITY_LOG_NAME = Path("drift") / "identity.jsonl"  # beside the cache database: data/drift/identity.jsonl
 USER_AGENT = "canary-research/0.1"  # urllib's default agent is blocked by some API front ends; nothing personal here
 DAY_S = 24 * 3600
 OPTION_KEYS = {"reasoning_effort", "max_output_tokens"}  # per-role cloud options; any other key is a typo, refused
@@ -159,6 +170,9 @@ class Provider(Protocol):
 
     def unload(self, model: str) -> None: ...
 
+    # A local provider also offers `model_digest(model) -> str` (the weights' digest). Without it, its roles are
+    # refused: a key without the model identity could serve another model's reply.
+
 
 class OllamaProvider:
     """Local models through the Ollama server. Any client failure is raised as LLMError."""
@@ -176,6 +190,17 @@ class OllamaProvider:
             return {m.model for m in self._client(10).list().models}
         except Exception as exc:  # the client raises several types when the server is down
             raise LLMError(f"Ollama server not reachable: {exc}") from exc
+
+    def model_digest(self, model: str) -> str:
+        """The digest of an installed tag from the local model list. Unreachable or not listed: refused (identity)."""
+        try:
+            listed = {m.model: m.digest for m in self._client(10).list().models}
+        except Exception as exc:
+            raise LLMError(f"Ollama server not reachable, so the digest of {model} is unknown: {exc}",
+                           KIND_IDENTITY) from exc
+        if not listed.get(model):
+            raise LLMError(f"{model} has no digest in the local model list", KIND_IDENTITY)
+        return str(listed[model])
 
     def generate(self, model: str, prompt: str, system: str | None, schema: dict, temperature: float,
                  timeout_s: float, seed_offset: int = 0, num_ctx: int | None = None,
@@ -377,6 +402,7 @@ def _usage(text: str) -> dict:
     details = usage.get("completion_tokens_details") or {}
     choices = body.get("choices") or [{}]
     return {"server_model": body.get("model"), "response_id": body.get("id"),
+            "system_fingerprint": body.get("system_fingerprint"),
             "finish_reason": choices[0].get("finish_reason") if isinstance(choices[0], dict) else None,
             "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
             "total_tokens": usage.get("total_tokens"), "reasoning_tokens": details.get("reasoning_tokens")}
@@ -484,8 +510,12 @@ class OpenAIStyleProvider:
 
     def generate(self, model: str, prompt: str, system: str | None, schema: dict, temperature: float,
                  timeout_s: float, seed_offset: int = 0, num_ctx: int | None = None, top_logprobs: int = 0,
-                 role: str | None = None, options: dict | None = None) -> str:
-        """Send one chat request (two if a short 429 is waited out) and return the reply text."""
+                 role: str | None = None, options: dict | None = None, meta: dict | None = None) -> str:
+        """Send one chat request (two if a short 429 is waited out) and return the reply text.
+
+        `meta`, when given, receives the accepted reply's server model, response ID and system fingerprint (each None
+        when the body has none), for the caller's identity check.
+        """
         if top_logprobs:
             raise LLMError(f"{self.name}: cloud roles never ask for token probabilities (set top_logprobs: 0)",
                            KIND_CONFIG)
@@ -533,7 +563,11 @@ class OpenAIStyleProvider:
                 raise LLMError(f"{self.name} {model}: rate limit (HTTP 429, retry-after {wait}, limits {limits}): "
                                f"{_cut(text)}. Run the same command again after the reset; nothing was stored "
                                f"against the reviewer.", KIND_RATE_LIMITED)
-            return self._reply(status, text)
+            reply = self._reply(status, text)
+            if meta is not None:
+                usage = _usage(text)
+                meta.update({k: usage.get(k) for k in ("server_model", "response_id", "system_fingerprint")})
+            return reply
         raise AssertionError("unreachable")  # pragma: no cover
 
     def _reply(self, status: int, text: str) -> str:
@@ -569,6 +603,19 @@ def _cut(text: str, limit: int = 300) -> str:
 PROVIDERS = {"ollama": OllamaProvider, "openai_style": OpenAIStyleProvider}
 
 
+def legacy_cache_key(model: str, prompt: str, system: str | None, schema: dict, temperature: float,
+                     endpoint: dict | None = None) -> str:
+    """The cache key used before amendment 2, byte for byte. READ-ONLY INSPECTION ONLY: never used for a lookup.
+
+    It hashes everything that shapes the reply but not the model's identity, so a re-pulled tag or a changed cloud
+    model would have been served yesterday's reply. Kept so that old rows can still be found by hand (amendment 2,
+    item 2); `Cache.key` is the only key used for lookups.
+    """
+    parts = [model, prompt, system, schema, temperature] + ([endpoint] if endpoint else [])
+    text = json.dumps(parts, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 class Cache:
     """Replies stored in SQLite. Only valid replies are stored, so a failure is always tried again later."""
 
@@ -581,14 +628,19 @@ class Cache:
 
     @staticmethod
     def key(model: str, prompt: str, system: str | None, schema: dict, temperature: float,
-            endpoint: dict | None = None) -> str:
-        """Hash everything that shapes the reply: the same prompt under another schema is a different question.
+            endpoint: dict | None, identity: dict) -> str:
+        """Hash everything that shapes the reply, and who gives it: the legacy parts plus `{"identity": identity}`.
 
-        `endpoint` (cloud roles: provider, base URL, options such as reasoning effort) is hashed only when given, so
-        every key stored before cloud roles existed stays exactly as it was. Two roles on one cloud model at different
-        reasoning effort, or the same model name on two providers, therefore never share a reply.
+        `endpoint` (cloud roles: provider, base URL, options such as reasoning effort) is hashed only when given, as
+        before: two roles on one cloud model at different reasoning effort never share a reply. `identity` is required
+        and never empty: `{"ollama_digest": ...}` for an Ollama role, `{"epoch": ...}` for a cloud role (amendment 2,
+        item 2). A reply stored under one digest or epoch is never served under another, and every key stored before
+        this part existed is a miss (the rows stay; see legacy_cache_key).
         """
+        if not isinstance(identity, dict) or not identity or not all(identity.values()):
+            raise ValueError(f"a cache key needs a non-empty identity, got {identity!r}")
         parts = [model, prompt, system, schema, temperature] + ([endpoint] if endpoint else [])
+        parts.append({"identity": identity})
         text = json.dumps(parts, sort_keys=True)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -615,6 +667,13 @@ class LLMResult:
     error: str | None = None
     error_kind: str | None = None
     logprobs: list[dict] | None = None  # only when asked for; never stored in the cache
+    # Who answered (amendment 2). `epoch` as the caller passed it; `model_identity` the Ollama digest or the cloud
+    # server model the reply was checked against (None for a cloud cache hit, which has no reply metadata);
+    # `response_id` and `system_fingerprint` from a fresh cloud reply.
+    epoch: str | None = None
+    model_identity: str | None = None
+    response_id: str | None = None
+    system_fingerprint: str | None = None
 
 
 class LLM:
@@ -629,6 +688,8 @@ class LLM:
         self.cache = Cache(cache_path)
         self._loaded: tuple[str, str] | None = None  # (provider name, model) believed to be in memory
         self._resolved: dict[str, tuple[str, str, float]] = {}
+        self._digests: dict[tuple[str, str], str] = {}  # read once per session (one LLM object), amendment 2 item 10
+        self.identity_log = Path(cache_path).parent / IDENTITY_LOG_NAME
 
     def _provider(self, name: str) -> Provider:
         if name not in self.providers:
@@ -688,6 +749,31 @@ class LLM:
         self._resolved[role] = (provider, choice.model, cfg["temperature"])
         return self._resolved[role]
 
+    def model_digest(self, provider_name: str, model: str) -> str:
+        """The local model's digest, read once per session. A provider without digests, or Ollama down: refused."""
+        if (provider_name, model) not in self._digests:
+            provider = self._provider(provider_name)
+            read = getattr(provider, "model_digest", None)
+            if read is None:
+                raise LLMError(f"provider {provider_name} gives no model digest, so {model} has no identity",
+                               KIND_IDENTITY)
+            self._digests[(provider_name, model)] = read(model)
+        return self._digests[(provider_name, model)]
+
+    def _identity_problem(self, role: str, epoch: str | None, expected: str | None, seen: str | None,
+                          why: str) -> LLMError:
+        """Log one identity line (no reply text) and return the error to raise. The caller stores nothing."""
+        record = {"time": datetime.now(timezone.utc).isoformat(), "role": role, "epoch": epoch,
+                  "expected": expected, "seen": seen, "why": why}
+        try:
+            self.identity_log.parent.mkdir(parents=True, exist_ok=True)
+            with self.identity_log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, sort_keys=True) + "\n")
+        except OSError:
+            pass  # the error below is raised and printed either way
+        return LLMError(f"role {role}: identity: {why} (epoch {epoch}, expected {expected!r}, seen {seen!r}); "
+                        f"nothing was stored", KIND_IDENTITY)
+
     def _prepare_model(self, provider: str, model: str) -> float:
         """Unload the previous model if it differs, and return the timeout to use for this call.
 
@@ -740,13 +826,20 @@ class LLM:
                            KIND_PROMPT_TOO_LARGE)
 
     def call(self, role: str, prompt: str, schema: dict, system: str | None = None,
-             refresh: bool = False, top_logprobs: int = 0, cache_write: bool = True) -> LLMResult:
+             refresh: bool = False, top_logprobs: int = 0, cache_write: bool = True,
+             epoch: str | None = None, expect_model: str | None = None) -> LLMResult:
         """Return checked JSON for a role, from the cache if possible. Raises LLMError when all attempts fail.
 
         `refresh=True` skips reading the cache but still stores the new reply. `top_logprobs` above 0 also returns
         token probabilities. The cache holds reply text only, so such a call always asks the model; the reply is
         the same at temperature 0, and the cache key does not change. `cache_write=False` leaves the cache untouched,
         for re-asking a question whose stored answer must not be replaced (rescoring).
+
+        Identity (amendment 2): `epoch` is the caller's epoch ID, required for a cloud role (refused without it,
+        before anything is looked up or sent) and carried in the result for any role. `expect_model` is the epoch's
+        model identity: the Ollama digest, or the cloud server model; None for the first reply of a new cloud epoch,
+        whose server model must then simply be present. A mismatch raises kind `identity`; the reply is neither
+        cached nor returned.
         """
         provider_name, model, temperature = self.resolve(role)
         entry = self.cloud_entry(role)
@@ -754,13 +847,26 @@ class LLM:
         if entry is not None:  # everything that shapes a cloud request beyond the prompt, schema and temperature
             endpoint = {"provider": provider_name, "base_url": entry["base_url"], "options": self.options(role),
                         "schema_mode": entry.get("schema_mode", "json_schema")}
-        key = Cache.key(model, prompt, system, schema, temperature, endpoint)
+            if not epoch:
+                raise self._identity_problem(role, epoch, expect_model, None, "a cloud call without an epoch ID")
+            identity = {"epoch": epoch}
+            model_identity = None
+        else:  # a local role never needs an epoch for its key: the digest is its identity
+            try:
+                model_identity = self.model_digest(provider_name, model)
+            except LLMError as exc:
+                raise self._identity_problem(role, epoch, expect_model, None, f"digest unknown: {exc}") from None
+            if expect_model is not None and model_identity != expect_model:
+                raise self._identity_problem(role, epoch, expect_model, model_identity, "the local digest differs")
+            identity = {"ollama_digest": model_identity}
+        key = Cache.key(model, prompt, system, schema, temperature, endpoint, identity)
         started = time.perf_counter()
         if not refresh and not top_logprobs:
             stored = self.cache.get(key)
             if stored is not None:
-                # A cache hit needs no model, so it must not trigger a model switch.
-                return LLMResult(role, model, parse_reply(stored, schema), True, 0, time.perf_counter() - started)
+                # A cache hit needs no model, so it must not trigger a model switch. Its key holds the identity.
+                return LLMResult(role, model, parse_reply(stored, schema), True, 0, time.perf_counter() - started,
+                                 epoch=epoch, model_identity=model_identity)
         num_ctx = self.num_ctx(role)
         self._check_prompt_size(prompt, system, num_ctx, role)
         provider = self._provider(provider_name)
@@ -769,8 +875,10 @@ class LLM:
             extra["num_ctx"] = num_ctx
         if top_logprobs:
             extra["top_logprobs"] = top_logprobs
+        meta: dict = {}
         if entry is not None:
-            extra.update(role=role, options=self.options(role))  # the call log names the role; options shape the request
+            # The call log names the role; options shape the request; meta receives the reply's server model.
+            extra.update(role=role, options=self.options(role), meta=meta)
         attempts = self.settings["retries"] + 1
         text = prompt
         last_problem = ""
@@ -797,9 +905,18 @@ class LLM:
                 last_problem, last_kind = str(exc), exc.kind
                 self._loaded = None  # the model may not have loaded, so the next attempt counts as cold
             else:
+                if entry is not None:
+                    seen = meta.get("server_model")
+                    if not seen:
+                        raise self._identity_problem(role, epoch, expect_model, seen, "the reply names no server model")
+                    if expect_model is not None and seen != expect_model:
+                        raise self._identity_problem(role, epoch, expect_model, seen, "the server model differs")
+                    model_identity = seen
                 if cache_write:
                     self.cache.put(key, model, reply)
-                return LLMResult(role, model, data, False, attempt, time.perf_counter() - started, logprobs=logprobs)
+                return LLMResult(role, model, data, False, attempt, time.perf_counter() - started, logprobs=logprobs,
+                                 epoch=epoch, model_identity=model_identity, response_id=meta.get("response_id"),
+                                 system_fingerprint=meta.get("system_fingerprint"))
         raise LLMError(f"role {role}, model {model}: gave up after {attempts} attempts: {last_problem}", last_kind)
 
 
@@ -814,11 +931,15 @@ class ModelQueue:
         self._requests: list[dict] = []
 
     def add(self, role: str, prompt: str, schema: dict, system: str | None = None, refresh: bool = False,
-            top_logprobs: int = 0) -> int:
+            top_logprobs: int = 0, epoch: str | None = None, expect_model: str | None = None) -> int:
         """Queue a request and return its position in the list that run() returns."""
         request = {"role": role, "prompt": prompt, "schema": schema, "system": system, "refresh": refresh}
         if top_logprobs:
             request["top_logprobs"] = top_logprobs
+        if epoch is not None:
+            request["epoch"] = epoch
+        if expect_model is not None:
+            request["expect_model"] = expect_model
         self._requests.append(request)
         return len(self._requests) - 1
 

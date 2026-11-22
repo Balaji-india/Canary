@@ -26,6 +26,9 @@ def key(monkeypatch):
     monkeypatch.setenv("TEST_CLOUD_KEY", KEY)
 
 
+EPOCH = "skeptic_d-e1"  # amendment 2: a cloud call needs the caller's epoch ID
+
+
 def cloud_client(tmp_path, answers=(), cfg=CLOUD_CFG, clock=None, cache="cache.db", **entry_changes):
     clock = clock or FakeClock()
     transport = FakeTransport(answers)
@@ -53,7 +56,7 @@ def test_a_cloud_role_is_audited_without_probabilities_or_a_score(tmp_path):
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 1)
     client, transport, _, _ = cloud_client(tmp_path, [reply(FLAG_REPLY)])
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     stored = led.entries(ledger.AUDITED)[0].payload
     assert len(report.audited) == 1 and "score" not in stored
     assert stored["decision"]["verdict"] == "flag" and stored["model"] == "vendor/model-x"
@@ -75,12 +78,12 @@ def test_a_daily_stop_stores_nothing_and_the_next_day_continues(tmp_path):
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 4)
     client, transport, clock, _ = cloud_client(tmp_path, [reply(PASS_REPLY)] * 4, max_calls_per_day=2)
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     assert "daily limit reached" in report.stopped and len(report.audited) == 2
     assert led.entries(ledger.AUDIT_FAILED) == [] and report.failures == [] and report.errors == []
     assert len(transport.requests) == 2  # the 3rd and 4th were never sent
     clock.now += llm.DAY_S
-    second = skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    second = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     assert second.stopped is None and sorted(a["run_id"] for a in second.audited) == ["r2", "r3"]
     assert len(led.entries(ledger.AUDITED)) == 4 and led.verify(runs) == []
 
@@ -89,7 +92,7 @@ def test_an_access_problem_stops_without_a_trace(tmp_path):
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 2)
     client, transport, _, _ = cloud_client(tmp_path, [(401, {}, b'{"error": "invalid key"}')])
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     assert "HTTP 401" in report.stopped and led.entries(ledger.AUDIT_FAILED) == [] and len(transport.requests) == 1
 
 
@@ -97,7 +100,7 @@ def test_refused_requests_are_failed_audits_and_three_in_a_row_stop_the_pass(tmp
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 4)
     client, transport, _, _ = cloud_client(tmp_path, [(400, {}, b'{"error": "bad request"}')] * 4)
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", chunk_size=1, stop_after=3)
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH, chunk_size=1, stop_after=3)
     failed = led.entries(ledger.AUDIT_FAILED)
     assert [f.payload["kind"] for f in failed] == [llm.KIND_REQUEST_REFUSED] * 3
     assert "is the API reachable" in report.stopped and len(transport.requests) == 3  # one attempt each
@@ -135,10 +138,10 @@ def test_the_repeat_pass_bypasses_the_cache_and_leaves_it_unchanged(tmp_path):
     table = sealed_batch(tmp_path, 3)
     client, transport, _, _ = cloud_client(tmp_path, [reply(PASS_REPLY)] * 3 + [reply(PASS_REPLY), reply(FLAG_REPLY)],
                                            max_calls_per_day=10)
-    skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     before = cache_rows(tmp_path / "cache.db")
     counts = cli.repeat_pass(client, led, table, "b", "skeptic_d", 2, seed=5, directory=tmp_path / "rescore",
-                             runs_dir=runs)
+                             runs_dir=runs, epoch=EPOCH)
     assert len(transport.requests) == 5  # 3 audits + 2 repeats: the cached reply was not used
     assert cache_rows(tmp_path / "cache.db") == before
     records = [json.loads(line) for line in (tmp_path / "rescore" / "b.repeat.jsonl").read_text().splitlines()]
@@ -147,7 +150,8 @@ def test_the_repeat_pass_bypasses_the_cache_and_leaves_it_unchanged(tmp_path):
     assert [r["verdict_changed"] for r in records if r["outcome"] == "reply_differs"] == [True]
     # Same seed, same sample; finished runs are not asked again.
     assert cli.repeat_sample(table, led, "b", 2, 5) == {r["run_id"] for r in records}
-    cli.repeat_pass(client, led, table, "b", "skeptic_d", 2, seed=5, directory=tmp_path / "rescore", runs_dir=runs)
+    cli.repeat_pass(client, led, table, "b", "skeptic_d", 2, seed=5, directory=tmp_path / "rescore", runs_dir=runs,
+                    epoch=EPOCH)
     assert len(transport.requests) == 5
 
 
@@ -167,7 +171,7 @@ def test_the_cloud_request_holds_the_blinded_prompt_and_nothing_else(tmp_path):
     add_ran_run(led, runs, hypothesis_id="HYP-ID-MARKER", run_id="RUN-ID-MARKER",
                 script="# COMMENT-MARKER\nx = 1\n")
     client, transport, _, _ = cloud_client(tmp_path, [reply(PASS_REPLY)])
-    skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=EPOCH)
     body = transport.requests[0]["body"]
     bugs = config.load_yaml("bug_classes.yaml")
     system, prompt, _ = review_tasks.build("baseline", skeptic.blinded_run(led, "RUN-ID-MARKER", runs), bugs)

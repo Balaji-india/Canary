@@ -48,6 +48,15 @@ def top_logprobs_of(models_cfg: dict, role: str) -> int:
     return own if own is not None else int(models_cfg["llm"].get("review_top_logprobs", 0))
 
 
+def identity_fields(result: llm.LLMResult) -> dict:
+    """Who answered, for the audit or record (amendment 2): the epoch the caller passed, the model identity the reply
+    was checked against (Ollama digest or cloud server model), the response ID and the system fingerprint. Only the
+    fields that have a value, so a record made without identity looks exactly as before."""
+    fields = {"epoch": result.epoch, "model_identity": result.model_identity, "response_id": result.response_id,
+              "system_fingerprint": result.system_fingerprint}
+    return {k: v for k, v in fields.items() if v is not None}
+
+
 # Failures that count toward the "N in a row" stop: the endpoint may be down, or refuse every request alike.
 _STREAK_KINDS = (llm.KIND_TIMEOUT_OR_SERVER, llm.KIND_REQUEST_REFUSED)
 
@@ -129,7 +138,8 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
                   role: str = DEFAULT_ROLE, on_progress: Callable[[int, int, dict], None] | None = None,
                   chunk_size: int = DEFAULT_CHUNK, stop_after: int = DEFAULT_STOP_AFTER,
                   run_ids: set[str] | None = None,
-                  class_order: Callable[[str], list[str]] | None = None) -> AuditReport:
+                  class_order: Callable[[str], list[str]] | None = None,
+                  epoch: str | None = None, expect_model: str | None = None) -> AuditReport:
     """Review every run still waiting for `role`, storing reviews after each small chunk, so a crash loses very little.
 
     `run_ids` limits the pass to those runs (one batch, or a sample of it). `class_order` gives, per run ID, the order
@@ -145,6 +155,10 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
     pass after the current chunk. Why: a quota stop depends on how many calls were made, not on the run, so it says
     nothing about the reviewer, and a trace in the ledger would later count as a failed audit against it. The runs not
     asked simply stay waiting, and the same command continues with them after the reset.
+
+    `epoch` and `expect_model` are passed to every call (amendment 2 of `docs/plans/mission_4_3_drift.md`): a cloud
+    role is refused without an epoch, and a reply from another model identity stops the pass (kind `identity`, a stop
+    kind) with nothing stored. Each stored audit carries the epoch and who answered (`identity_fields`).
     """
     report = AuditReport()
     bugs = config.load_yaml("bug_classes.yaml")
@@ -183,7 +197,8 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
             system, prompt, schema = review_tasks.build(task, job.blinded, bugs, order)
             prompts_sent.append(prompt)
             orders.append({"class_order": order} if order else {})
-            queue.add(role, prompt, schema, system=system, top_logprobs=top_logprobs)
+            queue.add(role, prompt, schema, system=system, top_logprobs=top_logprobs, epoch=epoch,
+                      expect_model=expect_model)
         for job, prompt, order, result in zip(chunk, prompts_sent, orders, queue.run()):
             if result.error and result.error_kind in llm.STOP_KINDS:
                 stop_reason = stop_reason or result.error  # nothing stored: the run was not asked, or not answered
@@ -205,7 +220,7 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
                     "task": task, "decision": review_tasks.decide(task, result.data, job.blinded),
                     "cached": result.cached, "attempts": result.attempts, "seconds": round(result.seconds, 3),
                     "blinded_script_sha256": prereg.sha256_text(job.blinded.script),
-                    "prompt_sha256": prereg.sha256_text(prompt), **order,
+                    "prompt_sha256": prereg.sha256_text(prompt), **order, **identity_fields(result),
                 }
                 if top_logprobs:
                     payload["score"] = review_tasks.score(task, result.logprobs, bug_ids)
@@ -227,7 +242,8 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
 
 def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], runs_dir: Path = sandbox.RUNS_DIR,
             done: set[str] | None = None, on_record: Callable[[dict], None] | None = None,
-            stop_after: int = DEFAULT_STOP_AFTER, always_score: bool = False) -> list[dict]:
+            stop_after: int = DEFAULT_STOP_AFTER, always_score: bool = False,
+            epoch: str | None = None, expect_model: str | None = None) -> list[dict]:
     """Ask the same question again to get token probabilities for audits stored without a score.
 
     Why it is safe: the prompt is rebuilt from the same files and must hash to the audit's stored `prompt_sha256`,
@@ -244,6 +260,8 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
     same question asked again with the cache bypassed (and not written), recording whether the reply and the verdict
     changed, with `score` None. Without the bypass the cache would hand back the stored reply and every run would look
     perfectly repeatable. A daily-limit or access stop ends the pass with nothing recorded for the run.
+
+    `epoch` and `expect_model` reach every call as in `audit_pending`; each record carries who answered.
     """
     task = task_of(client.cfg, role)
     bugs = config.load_yaml("bug_classes.yaml")
@@ -276,7 +294,8 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
                 try:
                     # Repeat pass: refresh=True so the cache cannot hand back the stored reply.
                     result = client.call(role, prompt, schema, system=system, top_logprobs=top_logprobs,
-                                         cache_write=False, refresh=repeat_only)
+                                         cache_write=False, refresh=repeat_only, epoch=epoch,
+                                         expect_model=expect_model)
                 except llm.LLMError as exc:
                     server_failures = server_failures + 1 if exc.kind in _STREAK_KINDS else 0
                     if on_record:
@@ -289,7 +308,8 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
                 scored = (matched or always_score) and not repeat_only
                 record = {**base, "outcome": "matched" if matched else "reply_differs", "model": result.model,
                           "attempts": result.attempts, "seconds": round(result.seconds, 3),
-                          "score": review_tasks.score(task, result.logprobs, bug_ids) if scored else None}
+                          "score": review_tasks.score(task, result.logprobs, bug_ids) if scored else None,
+                          **identity_fields(result)}
                 if not matched:
                     # Diagnostics only: did the repeat change the verdict, or only the wording? It decides nothing.
                     stored = audit.payload.get("decision") or audit.payload["audit"]

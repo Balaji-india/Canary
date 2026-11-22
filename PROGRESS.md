@@ -109,10 +109,10 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 8 (4.3 steps 4-5: identity in `llm.py`, epochs), then row 9 (RQ4 bank, pool 3
 with the guard on, 5 seeds, q1 and the focus grid).
 
-**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: Part A read-only check done (both lock checks OK; stop
-conditions hit: frozen-list files and old cache keys; student answered). Amendment 2 (identity and epochs, plan
-section 12) written and committed; **waiting for the student's second "go"**; no code built yet. Four points in it
-are marked "For the student". Nothing pushed; ledger 3592 entries, no ledger write.
+**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: step 4 built and committed (identity in `llm.py`, legacy key,
+kind `identity`; both lock checks OK). Step 5 (epochs) NOT built: amendment 2 item 7a needs `canary/scientist.py` to
+record run-creation fields (outside the allowed files) and two of its points need the student. Until step 5, every
+cloud review is refused (fail closed). Nothing pushed; ledger 3592 entries, no ledger write.
 
 **Earlier the same day (Fable session 1, design only):** three build plans written, challenged and committed:
 the baseline guard for B09 (`docs/plans/b09_proposal_guard.md`), Mission 4.1 with the union reviewer
@@ -456,6 +456,42 @@ same task; that the result holds for other prompts, settings, models or a later 
 - **One provider is a single point of failure.** If Groq changes the limits or retires the model, Canary has no
   measured LLM reviewer, only the tripwires. The efficiency search (a local model that clears the same bar on a
   fresh batch) removes this; it can run after Mission 5.1 and does not block Mission 4.
+
+## Build-order row 8 (2026-11-22, Opus): Mission 4.3 step 4 built; step 5 waits (amendment 2 item 7a)
+- **Part A (read-only):** both lock checks OK. Stop conditions hit: `canary/llm.py` and `canary/skeptic.py` are on the
+  ceiling plan's frozen list, `canary/trust.py` on the tripwire plan's; every old cache key would stop matching.
+  Amendment 1 of section 11 is numbered correctly (items 1-9 once each).
+- **Student's answers (2026-11-22):** the listed files may be edited, because both freezes have ended (ceiling: arm L
+  SOLVABLE, arm R not needed; tripwire: result files committed in `b28e722`) and amendment 1 of both plans checks the
+  frozen files at the lock tags, so `--check` stays OK and a changed working copy is an information line. Never
+  changed: `llm.wire_schema`, `llm._sha256_json`, `review_tasks.build`, `blinding.py`, `prompts.py`, `mixer.py` (the
+  ceiling manifest rebuild uses them). Every role gets the identity part; old keys stop matching; old rows are never
+  deleted or changed; the old key function is kept as `llm.legacy_cache_key` (inspection only).
+- **Amendment 2** (plan section 12): `b593fee` (items 1-11), `cdc3270` (text fixes only), `9e14da2` (item 7a, the
+  student's change: run-creation fields come from the run's own record; item 12, the answers to the four points).
+- **Frozen-list files edited in step 4 and why that is allowed:** `canary/llm.py` (identity, key, digest, kind
+  `identity`), `canary/skeptic.py` (pass-through of epoch and expected model; audits carry who answered),
+  `canary/cli.py` (`repeat_pass` passes an epoch). Allowed by the student's answer 1 above. Lock checks after the
+  step: ceiling "Lock check: OK, every hash matches" (information lines for `llm.py`, `skeptic.py`, `cli.py`,
+  `mixer.py`, `ceiling_lock.py`; `mixer.py` and `ceiling_lock.py` were already changed before today), tripwire
+  "Tripwire lock check: OK".
+- **Step 4 (built):** `llm.Cache.key` takes a required identity (`{"ollama_digest": ...}` or `{"epoch": ...}`);
+  `llm.legacy_cache_key` is the old function, byte for byte, never used for a lookup; `OllamaProvider.model_digest`
+  (read once per session; unreachable or unlisted: kind `identity`); a cloud call without an epoch is refused before
+  anything is looked up or sent; a cloud reply's server model must be present and, when the caller gives
+  `expect_model`, equal to it; a local digest other than `expect_model` is refused before the model is asked;
+  `llm.KIND_IDENTITY` is a stop kind (no retry, the queue stops, no audit); identity problems go to
+  `<cache folder>/drift/identity.jsonl` (no reply text); `system_fingerprint` in the call log; `LLMResult` carries
+  epoch, model identity, response ID and fingerprint; `skeptic.audit_pending` and `rescore` take `epoch` and
+  `expect_model` and store them with each audit or record. Tests: `tests/test_identity.py` (27, hand-computed keys);
+  test fakes got a `model_digest`; cloud tests pass an epoch; the old "every old key is byte-identical" test now
+  checks `legacy_cache_key` with the same assertions.
+- **Interim state until step 5:** callers do not yet get an epoch from `drift.current_epoch`, so every cloud review
+  (`reaudit`, `rescore`, `cloud-smoke --send`) is refused with kind `identity` and stores nothing (fail closed). Local
+  reviews work and store the digest with each audit. No cloud review is planned before row 11.
+- **Step 5 not built:** amendment 2 item 7a needs run-creation fields recorded by `canary/scientist.py`
+  (`record_ran`, `run_locked`), outside item 1 and steps 4-5; and item 7a's "found while writing" points (ii)
+  (the interim sentinel's pre-epoch runs) and (iii) (how creation fields meet an epoch) need the student's answer.
 
 ## Mission 4.3 sitting 1, step 2 run (2026-11-21, Opus, after the student's "go")
 - **Student's answers with the go:** the sealed table is read for this run only, only through `trust`, only for arm L
