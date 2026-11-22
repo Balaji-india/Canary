@@ -333,3 +333,82 @@ preparation (open points 1 to 7). Nothing in sections 1 to 10 changes except whe
 `calibrate --runs 360 --batch rq4-bank-1 --pool data/calibration/pool-3.json --seed 1122 --role skeptic_d --no-audit`
 (resume: `calibrate --batch rq4-bank-1 --resume --no-audit`); `tripwires record --batch rq4-bank-1 --write`;
 `ledger verify`; `python -m canary.ledger anchor`.
+
+## 12. Amendment 2 (2026-11-22, Opus, build-order row 9): pool 3 fell short; new grid cells (option d)
+Written and committed before any code relies on it and before any further pool build. Approved by the student the
+same day (option d with rule items 1-7, plus items 8-11). Nothing in sections 1 to 11 changes except where an item
+says "replaces".
+
+**What happened.** Row-9 block 3 (`build-pool` over the 18 foci, avoiding pools 1 and 2) kept 10 bases and dropped 8:
+7 "this exact experiment was already run", 1 "control_config and treatment_config are identical". Section 2a needs at
+least 17, so the student stopped. No ledger write happened; `data/calibration/pool-3.json` is kept as it is and is
+never edited. Cause (from the 35 cached replies): the grid is fixed, so pool 3 was the third ask on the same 18 cells;
+a focus fixes dataset, metric and model, and in 32 of 35 replies the Scientist changed only a scaler; pools 1 and 2
+already held the most likely such choices (kept on the first ask 18 of 18, second 17 of 18, third 10 of 18). At seed 0
+and temperature 0.2 the generic retry feedback hardly changes the prompt: 4 of the 8 dropped foci gave the same reply
+three times. The avoid lists worked (all 23 duplicate refusals named a pool-1 or pool-2 base); the guard rejected nothing.
+
+1. **New cells, chosen by the fixed grid rule (replaces section 2a's "the same focus grid" for pool 3 only).** The
+   grid is extended by exactly the 9 foci of round 3 of `mixer.focus_grid` (indices 18 to 26 of
+   `focus_grid(datasets, sorted(codegen.MODELS), rounds, balance)`): dataset `i mod 9` in the order of
+   `config/datasets.yaml`; metric `i mod k` over the dataset's allowed metrics (balanced_accuracy, f1, roc_auc,
+   accuracy, without roc_auc on multiclass data and without accuracy above a 3:1 class ratio); model `i mod 7` over
+   the sorted models. No result was looked at to choose them. Round 3: breast_cancer / roc_auc / logistic_regression;
+   wine / f1 / random_forest; digits / accuracy / svm; credit-g / f1 / decision_tree; diabetes / roc_auc / gaussian_nb;
+   blood-transfusion-service-center / roc_auc / gradient_boosting; phoneme / balanced_accuracy / knn; pc1 / f1 /
+   logistic_regression; ozone-level-8hr / roc_auc / random_forest. All 9 are cells no earlier pool asked.
+   Fallback, round 4 (indices 27 to 35), listed now: breast_cancer / accuracy / svm; wine / f1 / decision_tree;
+   digits / accuracy / gaussian_nb; credit-g / roc_auc / gradient_boosting; diabetes / accuracy / knn;
+   blood-transfusion-service-center / roc_auc / logistic_regression; phoneme / f1 / random_forest; pc1 / f1 / svm;
+   ozone-level-8hr / roc_auc / decision_tree. Also all new cells.
+2. **Same settings as pool 3.** One pass per round; `--avoid` pools 1, 2 and 3; the Scientist exactly
+   `qwen2.5-coder:7b` (amendment 1 item 2); `science.proposal_attempts` 3, temperature 0.2, seed 0, the guard on
+   (version 1); question q1. `config/campaign.yaml`, `config/models.yaml` and `canary/mixer.py` are not changed. The
+   round is built by a foci builder in `canary/cli.py` (`build-pool --round 3`), which runs the same steps as
+   `mixer.build_pool` on an exact list of foci; a test shows both give the same pool for the same foci. Output: a new
+   file, `data/calibration/pool-3-r3.json` (round 4: `pool-3-r4.json`).
+3. **The merge.** `merge-pools` (`canary/cli.py`) writes `data/calibration/pool-3m.json`: pool 3's 10 bases first,
+   then every base of `pool-3-r3.json` (then `pool-3-r4.json` if built), in file order, each copied unchanged; none
+   is chosen by hand (item 11). It refuses, and writes nothing, if: any experiment key appears twice in the merged
+   list (within a file or across pool 3 and a round file), or any merged key is a key of pool 1 or pool 2; any base
+   has a human-queue guard result (G3 or G7; amendment 1 item 6: the student stops and pastes); any base lacks a
+   guard record of version 1 or the `qwen2.5-coder:7b` tag. The merged file lists its source files with their SHA-256
+   and base counts, so it can be checked against them. `pool-3.json` is never edited.
+4. **The 17 check (by the merge, not by eye).** The merge writes `pool-3m.json` only if it holds at least 17 bases. With
+   17 or more, row 9 continues at block 4 with `pool-3m.json` in place of `pool-3.json`.
+5. **If round 3 leaves fewer than 17:** one pass over the round-4 foci, same settings, then the merge again over pool 3,
+   round 3 and round 4.
+6. **If still fewer than 17: stop and report.** Nothing more without a new decision (for example accepting fewer bases,
+   with a simulation rule written first). Options a (re-asking the dropped foci), b (more attempts) and c (other
+   seeds) are not fallbacks: today's replies show they mostly repeat.
+7. **Reported** (row 9, then the RQ4 write-up): bases kept per round; the near-twin count of `pool-3m.json` against
+   pools 1 and 2 by the ceiling plan's comparison key (expected 0 for the new cells); the model and dataset coverage.
+   **Limit:** the bank mixes third-ask proposals on 10 old cells with first-ask proposals on new cells; the 10 kept
+   bases are the cells where the Scientist found something new on the third ask, a selection made before any run or
+   review.
+8. **Real campaigns stay on two grid rounds (student).** `calibrate.grid_rounds` stays 2. What Mission 4.4's plan says
+   (`mission_4_4_campaign.md`, decision 4, approved 2026-11-19): "real slots use the pool's focus grid (code picks
+   dataset, metric and model in rotation; the Scientist proposes the comparison inside the cell)", and decision 2:
+   campaign clones copy pool 3 only. "The pool's focus grid" was written when pool 3 meant the 18 cells of two rounds;
+   with this item, real slots rotate over the 18 cells of rounds 1 and 2, while the bank's bases and the campaign's
+   clones also cover the round-3 (and round-4) cells. Mission 4.4 is not built; its builder reads this item and states
+   the rotation over two rounds explicitly. **RQ4 limit:** the bank's cells are wider than real runs' cells (27 or 36
+   against 18), so trust measured on the bank includes cells real runs never use.
+9. **Decisive share on the new cells (student; information only).** After the bank is built, code reports D (the share
+   of `supported` or `not_supported` verdicts) from the bank's clean runs, with each verdict recomputed by
+   `prereg.compute_verdict` from its `results.json` and required to match its `ran` entry, grouped by the base's
+   round (cells of rounds 1-2 against cells of rounds 3-4, a base's round read from its focus's index in
+   `focus_grid`). No reviewer output is read. It decides nothing and changes no setting (`seeds_per_arm` stays 5).
+   Built with the RQ4 code in row 10.
+10. **Mission 3.1 (student).** A note in `mission_3_1_3_2_memory_calibration.md` says which pool-3 pairs the
+    threshold's fresh test (its section 2.3, step 4) will see: the bases of `pool-3m.json` against the 35 bases of
+    pools 1 and 2. No change to 3.1's design; no 3.1 decision conflicts (the focused prompt stays byte-identical:
+    only the cells differ).
+11. **Every usable base goes into `pool-3m.json` (student),** even if that is more than 17; none is chosen by hand.
+
+**Row-9 commands fixed by this amendment** (the window-2 blocks are in `PROGRESS.md`):
+`build-pool --round 3 --out data/calibration/pool-3-r3.json --avoid data/calibration/pool.json --avoid
+data/calibration/pool-2.json --avoid data/calibration/pool-3.json`; `merge-pools --out data/calibration/pool-3m.json
+--pools data/calibration/pool-3.json data/calibration/pool-3-r3.json --earlier data/calibration/pool.json
+data/calibration/pool-2.json`; if the merge says fewer than 17, the same two commands with `--round 4`,
+`pool-3-r4.json` and all three pool files in `--pools`; then blocks 4 to 11 with `data/calibration/pool-3m.json`.
