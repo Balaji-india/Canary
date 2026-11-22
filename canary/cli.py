@@ -18,7 +18,8 @@ from pathlib import Path
 
 import yaml
 
-from canary import config, controls, datasets, ledger, llm, mixer, sandbox, scientist, sealed, skeptic, trust
+from canary import (codegen, config, controls, datasets, ledger, llm, mixer, prereg, sandbox, scientist, sealed,
+                    skeptic, trust)
 from canary.saboteur import classes as bug_classes
 from canary.saboteur import impact, transforms
 
@@ -662,8 +663,80 @@ def scientist_model_problem(client: llm.LLM) -> str | None:
     return None
 
 
+# Mission 4.2 amendment 2: pool 3 kept 10 of 18 bases on the two-round grid, so new cells come from further rounds of
+# the same fixed grid rule, round 3 first and round 4 only as the pre-listed fallback. Real campaigns stay on two
+# rounds (item 8): `calibrate.grid_rounds` in config/campaign.yaml is not changed.
+EXTRA_POOL_ROUNDS = (3, 4)
+MIN_POOL_BASES = 17  # section 2a: at least 17 bases, or stop and report
+
+
+def grid_round_foci(round_number: int) -> list[dict]:
+    """The foci of one round of `mixer.focus_grid`, chosen by its fixed rule (no result is looked at).
+
+    Round r is indices (r - 1) * D to r * D - 1 of the grid built with r rounds, D the number of datasets: dataset
+    i mod D, metric i mod k over the dataset's allowed metrics, model i mod 7 over the sorted models. The balance
+    ratios are computed as `mixer.build_pool` computes them, so a round's cells are exactly the grid's.
+    """
+    catalog = config.load_yaml("datasets.yaml")
+    names = catalog["sklearn"] + catalog["openml"]
+    balance = {}
+    for dataset in names:
+        counts = mixer.class_counts(dataset["name"])
+        balance[dataset["name"]] = max(counts) / min(counts)
+    grid = mixer.focus_grid(names, sorted(codegen.MODELS), round_number, balance)
+    return grid[(round_number - 1) * len(names):]
+
+
+def build_pool_on_foci(client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable, path: Path, foci: list[dict],
+                       log_path: Path | None = None, avoid_pool: dict | None = None) -> dict:
+    """`mixer.build_pool`'s steps on an exact list of foci (amendment 2 item 2).
+
+    mixer.py may not change, and its builder computes its own grid, so the loop is repeated here step for step: ask
+    the Scientist per focus (the avoid list in its prompt and its duplicate filter), drop a proposal that is not
+    clean or whose trial run fails, keep the guard's record beside the lock, and refuse the whole pool before writing
+    it if a kept base repeats a base of the avoid list. tests/test_pool_rounds.py shows that both builders give the
+    same pool for the same foci.
+    """
+    log_path = log_path or sandbox.RUNS_DIR / "campaign.log"
+    avoid = [b["prereg"] for b in avoid_pool["bases"]] if avoid_pool else None
+    settings = config.load_yaml("campaign.yaml")["calibrate"]
+    bases, dropped = [], []
+    with tempfile.TemporaryDirectory() as folder:
+        for number, focus in enumerate(foci, 1):
+            label = f"{focus['dataset']} / {focus['metric']} / {focus['model']}"
+            try:
+                locked, model = scientist.propose(client, settings["question"], led, table, focus, avoid)
+            except (scientist.ProposalRejected, llm.LLMError) as exc:
+                dropped.append({"focus": focus, "reason": str(exc)})
+                mixer._log(log_path, f"pool {number}/{len(foci)} dropped {label}: {exc}")
+                continue
+            run_config = prereg.to_run_config(locked)
+            reason = controls.why_not_clean(run_config)
+            record = None if reason else sandbox.run_config(run_config, Path(folder))
+            if reason or record["status"] != sandbox.STATUS_OK:
+                reason = reason or f"trial run {record['status']}: {record['reason']}"
+                dropped.append({"focus": focus, "reason": reason})
+                mixer._log(log_path, f"pool {number}/{len(foci)} dropped {label}: {reason}")
+                continue
+            entry = {"focus": focus, "prereg": locked, "model": model, "trial_seconds": record["seconds"]}
+            guard = scientist.guard_record_of(locked)
+            if guard is not None:
+                entry["guard"] = guard
+            bases.append(entry)
+            mixer._log(log_path, f"pool {number}/{len(foci)} kept {label} ({record['seconds']:.0f} s trial)")
+    pool = {"bases": bases, "dropped": dropped}
+    if avoid_pool and mixer.pool_keys(pool) & mixer.pool_keys(avoid_pool):
+        raise mixer.MixerError("the new pool repeats a base of the pool it had to avoid")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(pool, indent=1), encoding="utf-8")
+    return pool
+
+
 def cmd_build_pool(args: argparse.Namespace) -> int:
-    """Ask the Scientist for a new pool of bases over the fixed grid, avoiding every earlier pool's bases."""
+    """Ask the Scientist for a new pool of bases over the fixed grid, avoiding every earlier pool's bases.
+
+    With `--round 3` (or 4) only that round's foci of the grid are asked (Mission 4.2 amendment 2).
+    """
     out = Path(args.out)
     if out.exists():
         print(f"{out} already exists. A pool is written once; choose another file name.")
@@ -676,8 +749,14 @@ def cmd_build_pool(args: argparse.Namespace) -> int:
         print(f"Pool refused before asking anything: {problem}.")
         return 2
     led, table = ledger.Ledger(), sealed.SealedTable()
+    round_number = getattr(args, "round", None)
     try:
-        pool = mixer.build_pool(client, led, table, out, avoid_pool=avoid)
+        if round_number is None:
+            pool = mixer.build_pool(client, led, table, out, avoid_pool=avoid)
+        else:
+            foci = grid_round_foci(round_number)
+            print(f"Round {round_number}: {len(foci)} foci of the fixed grid.")
+            pool = build_pool_on_foci(client, led, table, out, foci, avoid_pool=avoid)
     except mixer.MixerError as exc:
         print(f"Pool refused: {exc}")
         return 1
@@ -687,6 +766,88 @@ def cmd_build_pool(args: argparse.Namespace) -> int:
               for f in avoid_files] or ["0 shared with no earlier pool"]
     print(f"Pool written to {out}: {len(pool['bases'])} bases kept, {len(pool['dropped'])} dropped, "
           f"{', '.join(shared)}.")
+    return 0
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def merge_problems(sources: list[tuple[str, dict]], earlier: list[tuple[str, dict]]) -> list[str]:
+    """Why these pool files may not be merged (amendment 2 item 3); empty means they may.
+
+    Refused: an experiment key twice in the merged list (within a file or across files); a key of an earlier pool;
+    a human-queue base (G3 or G7, amendment 1 item 6); a base without a version-1 guard record; a base whose
+    Scientist tag is not exactly the pool model.
+    """
+    from canary import baseline_guard
+
+    problems, first_seen, earlier_keys = [], {}, {}
+    for path, pool in earlier:
+        for key in mixer.pool_keys(pool):
+            earlier_keys.setdefault(key, path)
+    for path, pool in sources:
+        for number, base in enumerate(pool.get("bases", []), 1):
+            focus = base.get("focus") or {}
+            label = f"{path} base {number} ({focus.get('dataset')} / {focus.get('metric')} / {focus.get('model')})"
+            key = scientist._experiment_key(base["prereg"])
+            if key in first_seen:
+                problems.append(f"{label}: same experiment as {first_seen[key]}")
+            else:
+                first_seen[key] = label
+            if key in earlier_keys:
+                problems.append(f"{label}: same experiment as a base of {earlier_keys[key]}")
+            guard = base.get("guard") or {}
+            if guard.get("outcome") == baseline_guard.HUMAN_QUEUE or guard.get("rule") in (baseline_guard.G3,
+                                                                                             baseline_guard.G7):
+                problems.append(f"{label}: human-queue guard result (rule {guard.get('rule')})")
+            if guard.get("guard_version") != baseline_guard.GUARD_VERSION:
+                problems.append(f"{label}: no guard record of version {baseline_guard.GUARD_VERSION}")
+            if base.get("model") != POOL_SCIENTIST_MODEL:
+                problems.append(f"{label}: Scientist tag {base.get('model')!r}, not {POOL_SCIENTIST_MODEL!r}")
+    return problems
+
+
+def cmd_merge_pools(args: argparse.Namespace) -> int:
+    """Merge pool files into one new pool (Mission 4.2 amendment 2 items 3, 4 and 11). The sources are never edited.
+
+    Every base of every source is copied unchanged, in order (none chosen by hand). Nothing is written if a refusal of
+    `merge_problems` applies, or if the merged pool has fewer than MIN_POOL_BASES bases (the 17 check).
+    """
+    from canary import baseline_guard
+
+    out = Path(args.out)
+    if out.exists():
+        print(f"{out} already exists. A pool is written once; choose another file name.")
+        return 2
+    paths = [Path(p) for p in args.pools]
+    sources = [(str(p), json.loads(p.read_text(encoding="utf-8"))) for p in paths]
+    earlier = [(str(p), json.loads(Path(p).read_text(encoding="utf-8"))) for p in args.earlier]
+    problems = merge_problems(sources, earlier)
+    for problem in problems:
+        print(f"[REFUSED] {problem}")
+    if problems:
+        print(f"Merge refused: {len(problems)} problem(s) above; nothing written. Stop and paste this.")
+        return 1
+    bases = [base for _, pool in sources for base in pool["bases"]]
+    counts = ", ".join(f"{len(pool['bases'])} from {path}" for path, pool in sources)
+    if len(bases) < MIN_POOL_BASES:
+        fallback = ("round 4 is in the sources already: stop and report (amendment 2 item 6)"
+                    if any("r4" in Path(path).name for path, _ in sources)
+                    else "build round 4, then merge pool 3, round 3 and round 4 (amendment 2 item 5)")
+        print(f"17 check: FAILED: {len(bases)} bases ({counts}), fewer than {MIN_POOL_BASES}. "
+              f"Nothing written; {fallback}.")
+        return 1
+    merged = {"bases": bases,
+              "dropped": [{**d, "source": path} for path, pool in sources for d in pool.get("dropped", [])],
+              "sources": [{"path": path, "sha256": _file_sha256(p), "bases": len(pool["bases"]),
+                           "dropped": len(pool.get("dropped", []))} for (path, pool), p in zip(sources, paths)],
+              "earlier": [{"path": path, "sha256": _file_sha256(Path(path))} for path, _ in earlier]}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(merged, indent=1), encoding="utf-8")
+    print(f"17 check: PASSED: {len(bases)} bases ({counts}), at least {MIN_POOL_BASES}.")
+    print(f"Merged pool written to {out}: 0 shared experiment keys within it or with {', '.join(args.earlier)}; "
+          f"no human-queue base; every base guard v{baseline_guard.GUARD_VERSION} and {POOL_SCIENTIST_MODEL}.")
     return 0
 
 
@@ -940,7 +1101,15 @@ def main(argv: list[str] | None = None) -> int:
     pool_parser.add_argument("--out", required=True, help="new pool file, e.g. data/calibration/pool-2.json")
     pool_parser.add_argument("--avoid", action="append",
                              help="an earlier pool whose bases must not come back; give it once per pool file")
+    pool_parser.add_argument("--round", type=int, choices=EXTRA_POOL_ROUNDS,
+                             help="ask only this round's foci of the fixed grid (Mission 4.2 amendment 2)")
     pool_parser.set_defaults(func=cmd_build_pool)
+    merge_parser = sub.add_parser("merge-pools", help="merge pool files into one new pool (never edits the sources)")
+    merge_parser.add_argument("--out", required=True, help="new merged pool file, e.g. data/calibration/pool-3m.json")
+    merge_parser.add_argument("--pools", nargs="+", required=True, help="the pool files to merge, in order")
+    merge_parser.add_argument("--earlier", nargs="+", required=True,
+                              help="earlier pools whose bases must not appear in the merged pool")
+    merge_parser.set_defaults(func=cmd_merge_pools)
     length_parser = sub.add_parser("length-check", help="the length gate: blinded size must not reveal run types")
     length_parser.add_argument("--batch", help="check a batch's runs (after they ran, before any audit)")
     length_parser.add_argument("--dry", action="store_true", help="plan from a pool and check without running anything")
