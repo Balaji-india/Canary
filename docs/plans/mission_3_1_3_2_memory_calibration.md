@@ -71,6 +71,11 @@ most of their words, so it may retrieve everything or nothing. The rule, fixed h
    set). Pass mark: the share of unrelated pairs at or above T has a 90% upper bound of at most 0.10. If it
    fails, the consequence of step 3 applies. T is not adjusted afterwards.
 The embedding model's name and revision are recorded with T: another revision gives other cosines.
+**Note (2026-11-22, from `mission_4_2_hidden_truth.md` amendment 2, item 10; no change to this design):** "pool 3's bases" in step 4 are the bases of `data/calibration/pool-3m.json`: pool 3's 10 bases on cells of rounds
+1-2 (third proposals on those cells) and the bases of the round-3 cells (and round-4 cells if built), each against
+the 35 bases of pools 1 and 2. The new cells pair old datasets with other metrics and models, so more of the fresh
+pairs may be "unrelated" by step 1's rule than among the 35. The focused prompt stays byte-identical; only the cells
+differ.
 
 ### 2.4 What the Scientist is shown, and what code does with the answer
 Two steps, because nothing can be "similar" before a proposal exists:
