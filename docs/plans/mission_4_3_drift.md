@@ -437,3 +437,111 @@ reproduction nor the measured part has run). It fixes what step 2 leaves open. N
    `rq4-bank-1` run (row 16). Its numbers are never presented as the final design choice. The sealed table is read
    for this run only, only through `trust`, only for arm L and `tripwire-test-1`, both databases read-only with
    their SHA-256 checked before and after.
+
+## 12. Amendment 2 (2026-11-22, Opus, build-order row 8): identity and epochs, fixed before steps 4 and 5 are built
+Written and committed **before any code relies on it**. Items 1 to 10 are the student's answers of 2026-11-22; what
+Opus added to make an answer buildable is marked **Detail**. Nothing in sections 1 to 11 changes except where an item
+says "replaces". Three points are marked **For the student** and are not decided here.
+
+1. **Frozen-list files (student).** Steps 4 and 5 may edit `canary/llm.py`, `canary/skeptic.py`, `canary/cli.py`
+   (listed in `cloud_ceiling_check.md` section 3) and `canary/trust.py` (listed in `tripwire_test.md` section 3).
+   Both freezes have ended (ceiling: arm L SOLVABLE, arm R not needed; tripwire: both result files committed in
+   `b28e722`), and amendment 1 of both plans checks the frozen files at the lock tags. **Never changed** here,
+   because the ceiling manifest rebuild uses them: `llm.wire_schema`, `llm._sha256_json`, `review_tasks.build`,
+   `canary/blinding.py`, `canary/prompts.py`, `canary/mixer.py`. Both lock checks run after each step; if either
+   stops printing OK, the work stops and the student is told. `PROGRESS.md` records which listed files were edited
+   and why that is allowed.
+2. **(a) The cache key: every role gets the identity part.** Keys stored before this amendment stop matching (trap
+   8). Old cache rows are never deleted or changed. The current key function is kept, byte for byte, as
+   `llm.legacy_cache_key`: read-only inspection only, never used for a lookup. The existing test "every old key is
+   byte-identical" moves onto it and still passes, not weakened.
+   **Detail.** New key: SHA-256 of the same JSON text as today with one more last part, `{"identity": I}`, where I is
+   `{"ollama_digest": <digest>}` for an Ollama role and `{"epoch": <epoch ID>}` for a cloud role. There is no
+   identity-free path: `LLM.call` cannot build a key without I. New tests with hand-computed values: the same
+   identity gives the same key; any change of identity gives a different key, so a miss, never a hit. A
+   drift-measuring call still bypasses the cache and writes nothing (`refresh=True`, `cache_write=False`, section
+   2.1 (1)).
+3. **(b) Who supplies the epoch.** The caller passes the epoch ID to `LLM.call`; `canary/llm.py` never reads the
+   ledger. A cloud call with no epoch ID raises kind `identity` (item 5) before anything is looked up or sent: fail
+   closed, never defaulted. **Detail.** Reviews (`skeptic.audit_pending`, `skeptic.rescore`) always get the epoch
+   from `drift.current_epoch` and pass it, for local and cloud roles alike, so every audit carries one. Other
+   callers of local roles (Scientist, `llm-smoke`, `eval/cue_probe.py`) pass none; their key carries the digest.
+4. **(c) What a model change is.** Ollama: the digest of the resolved tag in the local model list differs from the
+   epoch's. Cloud: the reply's server-model string differs in any way from the epoch's (an alias now pointing to a
+   dated snapshot counts); a missing or empty server-model string is a mismatch. `system_fingerprint` is logged in
+   the call log, carried in `LLMResult` and the audit, and causes no action (decision 7).
+   **Detail, two cases kept apart.** A changed *requested* field (provider, requested model, temperature, options,
+   prompt, schema, any field of item 7) is a declared change: `drift.current_epoch` opens a new epoch with the
+   changed fields as its reason, automatically (section 2.1, "a new epoch, always"). The same requested model with a
+   changed digest or server model is a *model change*: a mismatch (item 5), never a quiet new epoch.
+   **Detail, the first reply of a cloud epoch.** A cloud API gives its server model only in a reply. The new epoch's
+   ID `<role>-e<N>` is fixed before the call (N = the role's epochs so far + 1), so the key can carry it; the epoch
+   record is appended after the epoch's first valid reply and before that reply's audit, with the server model from
+   that reply (missing or empty: refused, as above). Every later reply in the epoch is compared with it.
+5. **(d) A mismatch.** New error kind `llm.KIND_IDENTITY = "identity"`, in `STOP_KINDS`: no retry, the queue asks
+   nothing more of that model, and no audit is stored. The run stays unaudited. The reply is neither cached nor
+   returned. The error is printed and logged: the cloud call log keeps its line as for every attempt, and one line
+   goes to `data/drift/identity.jsonl` (time, role, epoch, expected and seen value; no reply text) for both
+   providers. **Detail.** Until step 7 builds the alarm entry and the recalibration, nothing opens a new epoch after a
+   mismatch by itself: the role cannot review until the student opens one (step 7 builds that path).
+6. **(e) Epoch names.** One epoch per role, `<role>-e<N>` with N from 1 (`skeptic_d-e1`, `tripwire_v1-e1`). The
+   union's epoch is the pair of its members' epochs, written `skeptic_d-e1+tripwire_v1-e1`; any change in either
+   member is a new union epoch. **Detail.** Ledger: hypothesis ID `epoch:<role>`, new status `calibration_epoch`
+   (transitions: none to `calibration_epoch`, `calibration_epoch` to `calibration_epoch`); payload: epoch ID, role,
+   previous epoch, the identity fields, their SHA-256 (`prereg.canonical_json`), the reason (the fields that
+   differ with old and new values, or "first epoch"), `regression_check` (`not_needed` or `pending`) and the time.
+   The union's epoch is derived from its members' records, not stored.
+7. **(f) Identity fields.**
+   - **Every role** (a change opens a new epoch for every role): Python `platform.python_version()` (Python is not
+     a package, so `importlib.metadata` has no entry for it); exact installed versions of `numpy`, `scikit-learn`
+     and `pandas` from `importlib.metadata.version`; the template hash, SHA-256 of the bytes of
+     `canary/templates/experiment.py.tmpl` with CRLF turned into LF; the science hash, SHA-256 of
+     `prereg.canonical_json({"science": <the science block of config/campaign.yaml>, "seeds_per_arm": <its value>})`
+     (`seeds_per_arm` is a top-level key of `campaign.yaml`, not inside the `science` block as section 2 implies);
+     the Scientist's identity: the `scientist` role's provider, requested model and, for Ollama, its digest, plus
+     `science.baseline_guard` (inside the science hash). The graveyard and feedback switches do not exist yet; they
+     join the identity, with a new epoch, when Missions 3.1 and 3.2 build them.
+   - **LLM reviewer roles:** provider, requested model, temperature, options and schema mode (cloud), review task
+     name; the review-text hash, SHA-256 of the LF bytes of `canary/prompts.py`, `canary/review_tasks.py` and
+     `canary/blinding.py` (any edit of them, even a comment, is a new epoch: cautious, and none is edited now); the
+     wire-schema hash `llm._sha256_json(llm.wire_schema(schema))` of the task's schema over the full class list
+     (the functions are called, not changed); the model identity: Ollama digest, or cloud server model (item 4).
+   - **Tripwire role:** `tripwires.VERSION`, the constant (section 2 says `tripwires.version()`, which does not
+     exist). The full source hash `tripwires.source_version()` is not needed in the identity, because
+     `tripwire_ledger` already refuses a record under the same role whose source version differs.
+8. **(g) Old entries are pre-epoch.** Every ledger entry and tripwire record made before its role's first
+   `calibration_epoch` is in no epoch, is never mixed into one, and nothing is written back to the ledger.
+   `trust.collect_observations` without an epoch keeps today's behaviour exactly, so every existing number is
+   unchanged; with an epoch it returns only audits whose payload carries that epoch and counts the rest as
+   `other_epoch`. `drift.chart` and `drift.calibration_window` already drop other epochs, and a pre-epoch observation
+   has none. Epoch 1 of each role opens at its first `rq4-bank-1` review.
+   **For the student (1).** In `mission_4_2_hidden_truth.md` section 6, session 1 asks the 20-run opening sentinel
+   before the first bank review, and a cloud call needs an epoch (item 3). Proposed: `skeptic_d-e1` opens at the
+   first call of RQ4 session 1, the opening sentinel, so both sentinel passes and the bank are in one epoch.
+   **Drift numbers that use pre-epoch data, and whether that is safe:**
+   | Number | Pre-epoch data | Safe? |
+   |---|---|---|
+   | `eval/results/drift/power.json`, measured part | `skeptic_d` rates and the sticky flip rate (ceiling repeat pass) from arm L; union rates from arm L's batches with `tripwire_v1` records | Yes, for what it does now: a design input, labelled provisional, deciding nothing (amendment 1 item 9). **For the student (2):** amendment 1 item 2 names the ceiling repeat pass for the flip rate, and "the same rule on `rq4-bank-1`" (row 16) does not say whether that re-run takes the flip rate from the RQ4 week's two sentinel passes (epoch 1) or still from the ceiling pass. Recommended: the RQ4 passes. |
+   | Fresh-chart baselines 160 clean and 170 canaries (bank) | none; these are sizes. The real counts are the bank's | Yes, if the bank's `skeptic_d` audits and `tripwire_v1` records are made after this build, in epoch 1. Row 9 comes after this build: it builds the bank with no audit and makes its tripwire records, so both are in epoch 1. |
+   | Recalibration baselines 60 and 108 | none; sizes of a calibration inside the new epoch | Yes, by construction. |
+   | Mission 4.2 trigger and decision 9 (more than 3 of 20 differ between the opening and the closing pass) | none, if computed pass against pass | Yes, counted pass against pass. It would not be safe if counted against the first stored verdict, which for these 20 runs is arm L's pre-epoch audit. |
+   | Sentinel references (section 2.2, "first stored verdict in this epoch") | none, read strictly | Yes, read strictly: a pre-epoch audit is never a reference. For the 20 interim runs, the reference is their first verdict in epoch 1. |
+   | Amendment 1 item 7, the day-to-day spread rule | the ceiling repeat pass (pre-epoch), and each pass counted against the first stored verdict (arm L's pre-epoch audit) | **Not shown safe.** A model change between arm L and the RQ4 week would enter the pooled f, raising the other passes' limits as well as the ceiling pass's count, so it can hide day-to-day spread as well as invent it. **For the student (3):** not decided here. |
+   | Union rates from `tripwire_v1`'s 440 pre-epoch records (`eval/rq4_power.py` and `eval/drift_power.py`) | the records of `tripwire-test-1` and arm L's batches | Yes as design inputs only. They may not enter a chart baseline or the gate: by section 2.1 they would become valid in an epoch only after the regression check (step 8) shows equal verdicts, and the records hold no library versions, so the record alone cannot show it. |
+9. **(h) A library change before the regression check exists.** It opens a new epoch with `regression_check:
+   pending`. **Rule for Mission 4.1 sitting 2 (`canary/gate.py` must follow it):** the gate answers "closed:
+   regression check pending" for every run while any member of the union is in a pending epoch, until step 8's check
+   passes for it. The same sitting's gate reads only observations of the current union epoch (`trust` with the
+   epoch given), never pre-epoch ones (item 8).
+10. **(i) Ollama unreachable.** If the local model list cannot be read when the digest is needed, the review is
+    refused (kind `identity`, fail closed). The digest is read once per session and kept; a reply is checked against
+    that digest.
+11. **How old data is shown unchanged (part of the step 5 check).** (a) In a temporary copy of `data/canary.db`:
+    the cache row count and table are the same before and after; the arm L prompts the ceiling manifest rebuilds give
+    `legacy_cache_key` values found in the old cache, and new-key lookups of the same prompts miss. This reads no
+    sealed table. (b) One analysed batch's analysis is recomputed from a temporary copy, with the new code, and its
+    numbers are compared with the committed result file. **For the student (4):** every analysis of an analysed
+    batch joins with the sealed table. Proposed: `rq4_power.measured_counts` (arm L and `tripwire-test-1`, each count
+    already checked against its locked result file), with the sealed table read-only through `trust` and its SHA-256
+    checked before and after, as amendment 1 item 9 allowed once. Without that OK, only part (a) is run and (b) is
+    reported as not done.

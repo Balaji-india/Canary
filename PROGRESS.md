@@ -109,9 +109,10 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 8 (4.3 steps 4-5: identity in `llm.py`, epochs), then row 9 (RQ4 bank, pool 3
 with the guard on, 5 seeds, q1 and the focus grid).
 
-**Stopped at:** row 6 (4.3 sitting 1) done 2026-11-21: steps 1-3 built, `eval.drift_power` run once (reproduction
-passed; measured run provisional, dev rates, replaced by the rq4-bank-1 run at row 16, nothing decided from it).
-Next: row 8 (4.3 steps 4-5). Nothing pushed; ledger 3592 entries, no ledger write.
+**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: Part A read-only check done (both lock checks OK; stop
+conditions hit: frozen-list files and old cache keys; student answered). Amendment 2 (identity and epochs, plan
+section 12) written and committed; **waiting for the student's second "go"**; no code built yet. Four points in it
+are marked "For the student". Nothing pushed; ledger 3592 entries, no ledger write.
 
 **Earlier the same day (Fable session 1, design only):** three build plans written, challenged and committed:
 the baseline guard for B09 (`docs/plans/b09_proposal_guard.md`), Mission 4.1 with the union reviewer
