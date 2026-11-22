@@ -441,7 +441,7 @@ reproduction nor the measured part has run). It fixes what step 2 leaves open. N
 ## 12. Amendment 2 (2026-11-22, Opus, build-order row 8): identity and epochs, fixed before steps 4 and 5 are built
 Written and committed **before any code relies on it**. Items 1 to 10 are the student's answers of 2026-11-22; what
 Opus added to make an answer buildable is marked **Detail**. Nothing in sections 1 to 11 changes except where an item
-says "replaces". Three points are marked **For the student** and are not decided here.
+says "replaces". Four points are marked **For the student** and are not decided here.
 
 1. **Frozen-list files (student).** Steps 4 and 5 may edit `canary/llm.py`, `canary/skeptic.py`, `canary/cli.py`
    (listed in `cloud_ceiling_check.md` section 3) and `canary/trust.py` (listed in `tripwire_test.md` section 3).
@@ -519,6 +519,7 @@ says "replaces". Three points are marked **For the student** and are not decided
    before the first bank review, and a cloud call needs an epoch (item 3). Proposed: `skeptic_d-e1` opens at the
    first call of RQ4 session 1, the opening sentinel, so both sentinel passes and the bank are in one epoch.
    **Drift numbers that use pre-epoch data, and whether that is safe:**
+
    | Number | Pre-epoch data | Safe? |
    |---|---|---|
    | `eval/results/drift/power.json`, measured part | `skeptic_d` rates and the sticky flip rate (ceiling repeat pass) from arm L; union rates from arm L's batches with `tripwire_v1` records | Yes, for what it does now: a design input, labelled provisional, deciding nothing (amendment 1 item 9). **For the student (2):** amendment 1 item 2 names the ceiling repeat pass for the flip rate, and "the same rule on `rq4-bank-1`" (row 16) does not say whether that re-run takes the flip rate from the RQ4 week's two sentinel passes (epoch 1) or still from the ceiling pass. Recommended: the RQ4 passes. |
