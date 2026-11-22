@@ -441,7 +441,7 @@ reproduction nor the measured part has run). It fixes what step 2 leaves open. N
 ## 12. Amendment 2 (2026-11-22, Opus, build-order row 8): identity and epochs, fixed before steps 4 and 5 are built
 Written and committed **before any code relies on it**. Items 1 to 10 are the student's answers of 2026-11-22; what
 Opus added to make an answer buildable is marked **Detail**. Nothing in sections 1 to 11 changes except where an item
-says "replaces". Four points are marked **For the student** and are not decided here.
+says "replaces". Four points are marked **For the student** and are not decided here (answered in item 12).
 
 1. **Frozen-list files (student).** Steps 4 and 5 may edit `canary/llm.py`, `canary/skeptic.py`, `canary/cli.py`
    (listed in `cloud_ceiling_check.md` section 3) and `canary/trust.py` (listed in `tripwire_test.md` section 3).
@@ -509,6 +509,37 @@ says "replaces". Four points are marked **For the student** and are not decided 
    - **Tripwire role:** `tripwires.VERSION`, the constant (section 2 says `tripwires.version()`, which does not
      exist). The full source hash `tripwires.source_version()` is not needed in the identity, because
      `tripwire_ledger` already refuses a record under the same role whose source version differs.
+7a. **(f, changed by the student, 2026-11-22, before any build) Where each identity field is read.** This replaces
+   the split of item 7 into "every role" and per-role fields wherever the two differ.
+   - **Fields that describe how a run was made** (the Scientist's provider, requested model and Ollama digest; the
+     template hash; the science hash; the library versions used to execute the run) come from what the run
+     recorded when it was created, not from the live machine at review time.
+   - **Fields that describe the reviewer** (reviewer provider, model, server model or digest, temperature, options,
+     schema mode, task name, review-text hash, wire-schema hash, `tripwires.VERSION`, and library versions only
+     where the reviewer or tripwire itself executes code at review time) are read at review time.
+   - A review session for a cloud role must not need Ollama to be running. Item 10 applies only to Ollama roles.
+   - New runs record their creation fields when made. A run with no recorded creation fields is pre-epoch and cannot
+     be in an epoch.
+   - If this needs changes outside the files in item 1 and the plan's listed files, or contradicts section 2.1, the
+     builder stops and tells the student before editing.
+   **Found while writing 7a (Opus; not decided here, the builder stops before the parts that need them):**
+   - **(i) Where runs record their creation fields.** Every run's `ran` entry is written by
+     `scientist.record_ran` (`canary/scientist.py`), for real runs and for the mixer's calibration runs alike, and the
+     Scientist's model is recorded in the `proposed` entry by `scientist.run_locked`. Nothing records library
+     versions or the template hash today. Recording them at creation needs `canary/scientist.py` (or
+     `canary/sandbox.py`, or `canary/mixer.py`, which item 1 forbids), none of them in item 1 or in steps 4 and 5.
+   - **(ii) The interim sentinel.** The 20 `ceiling-ext` repeat-pass runs that serve as the sentinel in the RQ4 week
+     (`mission_4_2_hidden_truth.md` section 6) were made before any run recorded creation fields, so by 7a they are
+     pre-epoch runs. Item 12 (1) puts the opening sentinel in `skeptic_d-e1`. Both hold only if a sentinel record
+     carries the reviewer's epoch while its run stays pre-epoch (a sentinel reply never enters a trust number,
+     section 2.2), and the sentinel's reference "first stored verdict in this epoch" is a verdict on a pre-epoch run.
+   - **(iii) How a run's creation fields meet an epoch.** Section 2 puts all identity fields in one epoch record;
+     7a puts the creation fields on each run. Either the epoch record holds the creation fields of its runs and a run
+     with other creation fields opens a new epoch (a declared change, item 4), or the epoch is reviewer-only and
+     trust numbers are split by (epoch, creation fields). Item 9 (h) then applies to the reviewer's review-time
+     libraries (the tripwire role); what a change in a run's creation libraries does follows from this choice.
+   - Section 2.1 is not contradicted: its library rule is about the tripwires' versions at review time, which 7a
+     keeps as a review-time field of the tripwire role.
 8. **(g) Old entries are pre-epoch.** Every ledger entry and tripwire record made before its role's first
    `calibration_epoch` is in no epoch, is never mixed into one, and nothing is written back to the ledger.
    `trust.collect_observations` without an epoch keeps today's behaviour exactly, so every existing number is
@@ -546,3 +577,14 @@ says "replaces". Four points are marked **For the student** and are not decided 
     already checked against its locked result file), with the sealed table read-only through `trust` and its SHA-256
     checked before and after, as amendment 1 item 9 allowed once. Without that OK, only part (a) is run and (b) is
     reported as not done.
+12. **The student's answers to the four points (2026-11-22, the second "go").**
+    1. `skeptic_d-e1` opens at the first call of RQ4 session 1, the opening sentinel (subject to 7a (ii)).
+    2. **Rule, recorded now:** at row 16 the sticky flip rate of `eval/drift_power.py` comes from the RQ4 week's
+       passes: closing-pass verdicts that differ from opening-pass verdicts, out of 20. The change of
+       `load_measured` gets its own amendment before that run.
+    3. Until the day-to-day spread can be measured inside one epoch, every epoch's opening pass is split over two
+       review days. Amendment 1 item 7's count is printed as "not computable in epoch 1". This replaces amendment 1
+       item 7's split rule until then.
+    4. Item 11 (b) is allowed once: `rq4_power.measured_counts` in a temporary copy, the sealed table read-only
+       through `trust`, its SHA-256 checked before and after, only counts and "parity OK" printed, no run IDs, arm R
+       never read.
