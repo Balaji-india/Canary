@@ -110,11 +110,53 @@ def test_a_changed_digest_is_a_cache_miss_and_the_same_digest_a_hit(tmp_path):
     assert not result.cached and len(provider.calls) == 2 and result.model_identity == "sha256:re-pulled"
 
 
-def test_the_digest_is_read_once_per_session(tmp_path):
+def test_the_digest_is_read_at_session_start_and_checked_after_each_fresh_reply(tmp_path):
     client, provider = local(tmp_path)
     for prompt in ("a", "b", "c"):
         client.call("skeptic_a", prompt, SCHEMA)
-    assert provider.digest_reads == 1
+    assert provider.digest_reads == 1 + 3  # once at start, once after each of the 3 fresh replies (item 13, point 1)
+    client.call("skeptic_a", "a", SCHEMA)  # a cache hit asks no model, so there is no reply to check
+    assert provider.digest_reads == 4
+
+
+def test_a_tag_re_pulled_while_the_model_answered_refuses_the_reply(tmp_path):
+    class RePulled(FakeProvider):
+        def generate(self, *args, **kwargs):
+            self.digests["ska:1"] = "sha256:new-weights"
+            return super().generate(*args, **kwargs)
+
+    client, provider = local(tmp_path, RePulled())
+    with pytest.raises(llm.LLMError) as caught:
+        client.call("skeptic_a", "p", SCHEMA)
+    assert caught.value.kind == llm.KIND_IDENTITY and len(provider.calls) == 1  # asked once, not retried
+    assert rows(tmp_path / "cache.db") == []  # the reply is not cached
+    line = json.loads((tmp_path / "drift" / "identity.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert (line["expected"], line["seen"]) == ("sha256:fake-ska:1", "sha256:new-weights")
+
+
+def test_an_unreadable_model_list_is_an_identity_refusal_with_a_trace_and_no_audit(tmp_path):
+    class Down(FakeProvider):
+        def installed_models(self):
+            raise llm.LLMError("Ollama server not reachable: refused")
+
+    client, provider = local(tmp_path, Down())
+    with pytest.raises(llm.LLMError) as caught:
+        client.call("skeptic_a", "p", SCHEMA)
+    assert caught.value.kind == llm.KIND_IDENTITY and provider.calls == []
+    line = json.loads((tmp_path / "drift" / "identity.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert line["role"] == "skeptic_a" and line["why"].startswith("model list unreadable") and "time" in line
+    led = Ledger(tmp_path / "ledger.db")
+    runs = runs_in(led, tmp_path, 2)
+    report = skeptic.audit_pending(llm.LLM(LOCAL_CFG, {"fake": Down()}, tmp_path / "c2.db"), led, runs)
+    assert led.entries(ledger.AUDITED) == [] and led.entries(ledger.AUDIT_FAILED) == [] and "identity" in report.stopped
+
+
+def test_a_cloud_cache_hit_reports_the_epochs_server_model(tmp_path):
+    client, transport = cloud(tmp_path, [body()])
+    client.call("skeptic_d", "p", SCHEMA, epoch="skeptic_d-e1")
+    hit = client.call("skeptic_d", "p", SCHEMA, epoch="skeptic_d-e1", expect_model="vendor/model-x-2026")
+    assert hit.cached and hit.model_identity == "vendor/model-x-2026" and len(transport.requests) == 1
+    assert rows(tmp_path / "cache.db")[0][1] == "vendor/model-x"  # the cache table holds what it always held
 
 
 def test_a_local_digest_other_than_the_epochs_is_refused_before_the_model_is_asked(tmp_path):

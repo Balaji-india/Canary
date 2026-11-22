@@ -245,3 +245,29 @@ def test_cloud_smoke_live_needs_an_explicit_send(tmp_path, monkeypatch, capsys):
 def test_cloud_smoke_refuses_a_local_role(tmp_path, monkeypatch, capsys):
     led, runs = smoke_setup(tmp_path, monkeypatch)
     assert cli.cmd_cloud_smoke(argparse.Namespace(role="skeptic_c", dry=True, send=False), runs, led) == 2
+
+
+def test_cloud_smoke_live_reads_and_writes_no_cache_and_stores_no_audit(tmp_path, monkeypatch, capsys):
+    """Amendment 2 item 13, point 4: the label "smoke", refresh=True and cache_write=False on all three requests."""
+    led = Ledger(tmp_path / "ledger.db")
+    runs = tmp_path / "runs"
+    add_ran_run(led, runs, run_id=f"{cli.SMOKE_RUN}-0000-test")
+    toy = json.dumps({"answer": 5, "word": "five"})
+    client, transport, _, _ = cloud_client(tmp_path, [reply(toy), reply(PASS_REPLY), reply(PASS_REPLY)],
+                                           max_calls_per_day=10)
+    client.cache.put("unrelated", "m", "{}")
+    before = cache_rows(tmp_path / "cache.db")
+    seen = []
+    real_call = client.call
+
+    def spy(*args, **kwargs):
+        seen.append({k: kwargs.get(k) for k in ("epoch", "refresh", "cache_write")})
+        return real_call(*args, **kwargs)
+
+    monkeypatch.setattr(client, "call", spy)
+    monkeypatch.setattr(llm, "LLM", lambda: client)
+    monkeypatch.setattr(cli, "_last_call_record", lambda: {})
+    entries_before = len(led.entries())
+    cli.cmd_cloud_smoke(argparse.Namespace(role="skeptic_d", dry=False, send=True), runs, led)
+    assert seen == [{"epoch": "smoke", "refresh": True, "cache_write": False}] * 3 and len(transport.requests) == 3
+    assert cache_rows(tmp_path / "cache.db") == before and len(led.entries()) == entries_before

@@ -198,6 +198,9 @@ def cmd_llm_smoke(_args: argparse.Namespace) -> int:
 SMOKE_RUN = "1875ec26"  # an old real run that is in no batch (outline section 2): never a batch run
 
 
+SMOKE_LABEL = "smoke"
+
+
 def _smoke_requests(client: llm.LLM, role: str, runs_dir: Path = sandbox.RUNS_DIR,
                     led: ledger.Ledger | None = None) -> list[tuple[str, str, str | None, dict]]:
     """(label, prompt, system, schema) for the toy prompt and the role's own review prompt on the smoke run.
@@ -246,7 +249,10 @@ def cmd_cloud_smoke(args: argparse.Namespace, runs_dir: Path = sandbox.RUNS_DIR,
     review = requests[1][0]
     for label, prompt, system, schema in requests + [("repeat", *requests[1][1:])]:
         try:
-            result = client.call(args.role, prompt, schema, system=system, refresh=True, cache_write=label == "toy")
+            # "smoke" is a label, never an epoch: nothing is read from or written to the cache and no audit is
+            # stored, and every review path refuses it (amendment 2 item 13, point 4).
+            result = client.call(args.role, prompt, schema, system=system, refresh=True, cache_write=False,
+                                 epoch=SMOKE_LABEL)
             replies[label] = result.data
             log = _last_call_record()
             _line(True, label, f"{result.seconds:.1f} s, {result.attempts} attempt(s), parse_reply OK; server model "

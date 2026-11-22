@@ -742,7 +742,10 @@ class LLM:
                                f"{entry['models']}", KIND_CONFIG)
             self._resolved[role] = (provider, cfg["model"], cfg["temperature"])
             return self._resolved[role]
-        installed = self._provider(provider).installed_models()
+        try:
+            installed = self._provider(provider).installed_models()
+        except LLMError as exc:  # amendment 2 item 13, point 2: Ollama down is a refusal, not a failed audit
+            raise self._identity_problem(role, None, None, None, f"model list unreadable: {exc}") from None
         choice = config.resolve_roles({"roles": {target: cfg}}, installed)[0]
         if choice.model is None:
             raise LLMError(f"role {role}: neither {choice.preferred} nor {choice.fallback} is installed")
@@ -839,7 +842,8 @@ class LLM:
         before anything is looked up or sent) and carried in the result for any role. `expect_model` is the epoch's
         model identity: the Ollama digest, or the cloud server model; None for the first reply of a new cloud epoch,
         whose server model must then simply be present. A mismatch raises kind `identity`; the reply is neither
-        cached nor returned.
+        cached nor returned. A local digest is read at session start and checked again after each fresh reply; a
+        cloud cache hit reports `expect_model` as its model identity (its key carries the epoch).
         """
         provider_name, model, temperature = self.resolve(role)
         entry = self.cloud_entry(role)
@@ -850,7 +854,7 @@ class LLM:
             if not epoch:
                 raise self._identity_problem(role, epoch, expect_model, None, "a cloud call without an epoch ID")
             identity = {"epoch": epoch}
-            model_identity = None
+            model_identity = None  # known only from a reply; a cache hit takes the epoch's (item 13, point 3)
         else:  # a local role never needs an epoch for its key: the digest is its identity
             try:
                 model_identity = self.model_digest(provider_name, model)
@@ -866,7 +870,7 @@ class LLM:
             if stored is not None:
                 # A cache hit needs no model, so it must not trigger a model switch. Its key holds the identity.
                 return LLMResult(role, model, parse_reply(stored, schema), True, 0, time.perf_counter() - started,
-                                 epoch=epoch, model_identity=model_identity)
+                                 epoch=epoch, model_identity=model_identity if entry is None else expect_model)
         num_ctx = self.num_ctx(role)
         self._check_prompt_size(prompt, system, num_ctx, role)
         provider = self._provider(provider_name)
@@ -912,6 +916,15 @@ class LLM:
                     if expect_model is not None and seen != expect_model:
                         raise self._identity_problem(role, epoch, expect_model, seen, "the server model differs")
                     model_identity = seen
+                else:  # item 13, point 1: the tag may have been re-pulled while the model answered
+                    try:
+                        now = self._provider(provider_name).model_digest(model)
+                    except LLMError as exc:
+                        raise self._identity_problem(role, epoch, model_identity, None,
+                                                     f"digest unreadable after the reply: {exc}") from None
+                    if now != model_identity:
+                        raise self._identity_problem(role, epoch, model_identity, now,
+                                                     "the local digest changed during the session")
                 if cache_write:
                     self.cache.put(key, model, reply)
                 return LLMResult(role, model, data, False, attempt, time.perf_counter() - started, logprobs=logprobs,
