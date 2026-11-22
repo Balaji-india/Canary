@@ -109,8 +109,115 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 9 (RQ4 bank: prepared, runs in the student's window), then row 10 (RQ4 code
 and lock, with the variants-only option for `rq4-b09`).
 
-**Stopped at:** row 9 PREPARED 2026-11-22 (not run): Mission 4.2 amendment 1 (`9f31e38`) and its wording fix
-(`746c0cd`); `canary/cli.py` items 1, 2, 6 (`8df0eba`). NEXT: the student runs the window-2 blocks below; then row 10
+**Stopped at:** row 9 block 3 ran in the student's window 2026-11-22: `pool-3.json` kept 10 of 18 bases (7 repeats of
+pools 1/2, 1 identical arms), short of 17, so the student stopped (no ledger write; `pool-3.json` kept, never edited).
+Mission 4.2 amendment 2 (`ce64bbc`), Mission 3.1 note (`26eabdd`), `cli.py` round builder and merge (`d9b855e`).
+NEXT: the student runs the "Row 9, continued" blocks below. Nothing pushed; ledger 3592 entries.
+
+### Row 9, continued (2026-11-22): pool 3 short; new cells by amendment 2 (option d)
+- **Why short:** third ask on the same 18 cells; 32 of 35 replies changed only a scaler; seed 0, temperature 0.2 and the
+  generic retry feedback repeated earlier bases (4 dropped foci gave the same reply 3 times); all 23 duplicate refusals
+  named a pool-1 or pool-2 base; the guard rejected nothing (9 ok, 1 G4 warn).
+- **Amendment 2** (`docs/plans/mission_4_2_hidden_truth.md` section 12): round-3 foci of the fixed grid rule (9 new
+  cells), round 4 as the pre-listed fallback; same settings; merge into `pool-3m.json` with refusals and the 17 check;
+  stop if still short; real campaigns stay on two rounds (4.4 decision 4 says real slots rotate over "the pool's focus
+  grid"; recorded as two rounds, an RQ4 limit); decisive share per round as information only (row 10); 3.1 note; every
+  usable base kept.
+- **Code** (`canary/cli.py` only): `grid_round_foci`, `build_pool_on_foci` (same pool as `mixer.build_pool` for the
+  same foci, tested), `build-pool --round 3|4`, `merge-pools` (`merge_problems`, `MIN_POOL_BASES` 17);
+  `tests/test_pool_rounds.py` (21 tests; 7 mutants each caught).
+- **Checks:** `pytest -q` 1190 passed in 18.7 s and 18.1 s; `pytest -m slow` 272 passed, 3 skipped (208 s); both lock
+  checks OK.
+
+**Window-2 blocks, continued (PowerShell, repo folder).** Blocks 0-1 and the first block 3 are done; do not repeat them.
+Ollama ON: blocks 3a and 3c only. Edge CLOSED: blocks 3a, 3c, 6 and 8. Paste every block's output back to Claude.
+
+Block 2 again, start checks (1-2 min; the code changed):
+```powershell
+.venv\Scripts\python.exe -m eval.ceiling_lock --check
+.venv\Scripts\python.exe -m eval.tripwires_test --check
+.venv\Scripts\python.exe -m canary.cli ledger verify
+```
+Correct: "Lock check: OK, every hash matches", "Tripwire lock check: OK", "Ledger verify: OK (3592 entries, ...)".
+
+Block 3a, round-3 build (5-10 min; Ollama ON, Edge CLOSED; `ollama list` must still show `qwen2.5-coder:7b`):
+```powershell
+.venv\Scripts\python.exe -m canary.cli build-pool --round 3 --out data\calibration\pool-3-r3.json --avoid data\calibration\pool.json --avoid data\calibration\pool-2.json --avoid data\calibration\pool-3.json
+```
+Correct: "Round 3: 9 foci of the fixed grid." then "Pool written to data\calibration\pool-3-r3.json: N bases kept, M
+dropped, 0 shared with data\calibration\pool.json, 0 shared with data\calibration\pool-2.json, 0 shared with
+data\calibration\pool-3.json." Stop on "Pool refused" or any shared count above 0. If it stops before "Pool written"
+(no file), run the same command again; if `pool-3-r3.json` exists, never delete it.
+
+Block 3b, merge and the 17 check (seconds):
+```powershell
+.venv\Scripts\python.exe -m canary.cli merge-pools --out data\calibration\pool-3m.json --pools data\calibration\pool-3.json data\calibration\pool-3-r3.json --earlier data\calibration\pool.json data\calibration\pool-2.json
+```
+Correct: "17 check: PASSED: N bases (10 from ...pool-3.json, K from ...pool-3-r3.json), at least 17." and "Merged pool
+written to data\calibration\pool-3m.json ...". Then go to block 4. Any "[REFUSED]" line: stop and paste. "17 check:
+FAILED ... build round 4": go to block 3c.
+
+Block 3c, only if block 3b said FAILED: round-4 build (5-10 min; Ollama ON, Edge CLOSED), then the merge again:
+```powershell
+.venv\Scripts\python.exe -m canary.cli build-pool --round 4 --out data\calibration\pool-3-r4.json --avoid data\calibration\pool.json --avoid data\calibration\pool-2.json --avoid data\calibration\pool-3.json --avoid data\calibration\pool-3-r3.json
+.venv\Scripts\python.exe -m canary.cli merge-pools --out data\calibration\pool-3m.json --pools data\calibration\pool-3.json data\calibration\pool-3-r3.json data\calibration\pool-3-r4.json --earlier data\calibration\pool.json data\calibration\pool-2.json
+```
+Correct as in 3a and 3b. If the merge says "17 check: FAILED ... stop and report": stop and paste (amendment 2 item 6).
+
+Block 4, guard table and near-twins of the merged pool (seconds):
+```powershell
+.venv\Scripts\python.exe -c "import json; p=json.load(open('data/calibration/pool-3m.json',encoding='utf-8')); [print(i, b['focus']['dataset'], b['focus']['metric'], b['focus']['model'], b['model'], b['guard']['outcome'], b['guard']['rule'], b['guard']['label'], 'v'+b['guard']['guard_version']) for i,b in enumerate(p['bases'],1)]; print(len(p['bases']), 'bases;', [(s['path'], s['bases'], s['dropped']) for s in p['sources']])"
+.venv\Scripts\python.exe -c "import json; from eval.ceiling import comparison_key as k; load=lambda f: json.load(open(f,encoding='utf-8'))['bases']; old={k(b['prereg']) for f in ['data/calibration/pool.json','data/calibration/pool-2.json'] for b in load(f)}; new=load('data/calibration/pool-3m.json'); print(sum(k(b['prereg']) in old for b in new), 'of', len(new), 'pool-3m bases make the same comparison as a pool-1 or pool-2 base (near-twins)')"
+```
+Correct: every line `qwen2.5-coder:7b`, `v1`, outcome `ok` or `warn`. The near-twin count is recorded, not judged.
+
+Block 5, dry length gate (under 1 min; writes nothing):
+```powershell
+.venv\Scripts\python.exe -m canary.cli length-check --dry --pool data\calibration\pool-3m.json --runs 360 --seed 1122
+```
+Correct: "Length gate PASSED: ..." and "360 runs, 200 canaries." Otherwise stop.
+
+Block 6, the bank (50-90 min; Edge CLOSED; Ollama not needed):
+```powershell
+.venv\Scripts\python.exe -m canary.cli calibrate --runs 360 --batch rq4-bank-1 --pool data\calibration\pool-3m.json --seed 1122 --role skeptic_d --no-audit
+```
+Correct: "Batch rq4-bank-1: 360 runs done, 0 skipped, nothing audited." and "Length gate PASSED: ...". Stop if
+skipped > 0, the gate fails, a pool refusal, or a traceback. Resume (never `--runs` again):
+`.venv\Scripts\python.exe -m canary.cli calibrate --batch rq4-bank-1 --resume --no-audit`
+
+Block 7, tripwire dry run (under 1 min; writes nothing):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires record --batch rq4-bank-1
+```
+Correct: "0 written; 0 ready (dry run, not written); 0 already recorded; 0 not in the ledger; 0 closed; 360 without a
+record; 0 made now". Stop if "not in the ledger" or "closed" is above 0.
+
+Block 8, tripwire records (20-45 min; Edge CLOSED):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires record --batch rq4-bank-1 --write
+```
+Correct: "360 written; ...; 360 made now; verdicts ...". Stop on "Refused" or "without a record" above 0. Resume: the
+same command.
+
+Block 9, records and epoch (about 1 min):
+```powershell
+.venv\Scripts\python.exe -m canary.cli tripwires verify
+.venv\Scripts\python.exe -m canary.cli ledger show | Select-String calibration_epoch
+```
+Correct: "Tripwire records: OK (800 ledger entries under tripwire_v1, ...)" and exactly one `calibration_epoch` line.
+
+Block 11, verify, anchor, commit (about 2 min):
+```powershell
+.venv\Scripts\python.exe -m canary.cli ledger verify
+.venv\Scripts\python.exe -m canary.ledger anchor
+git add ledger_anchor.json
+git commit -m "Row 9: rq4-bank-1 built on pool-3m (guard on, no audit) with tripwire_v1-e1 records; ledger anchored at 5033"
+```
+Correct: "Ledger verify: OK (5033 entries, ...)", "Anchored entry 5033 (...)". Each skipped slot makes the count 4
+lower (3 run entries and 1 tripwire record); use the printed number in the commit message. Do not push.
+
+**Earlier the same day:** row 9 PREPARED 2026-11-22 (not run): Mission 4.2 amendment 1 (`9f31e38`) and its wording fix
+(`746c0cd`); `canary/cli.py` items 1, 2, 6 (`8df0eba`). NEXT: the student ran blocks 0-3 below (block 3 fell short; see above); then row 10
 (RQ4 code and lock, plus the variants-only option for `rq4-b09` under its own amendment). Nothing pushed; ledger 3592
 entries, no ledger write by Claude.
 
