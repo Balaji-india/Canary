@@ -88,7 +88,10 @@ def test_write_appends_one_audited_entry_per_run_and_a_repeat_adds_nothing(led, 
     again = tl.record_runs(["r1", "r2"], led, write=True, folders=[tmp_path / "found"],
                            records_dir=tmp_path / "made", runs_dir=tmp_path / "runs", inspect=never)
     assert again.already_recorded == ["r1", "r2"] and again.written == []
-    assert len(led.entries()) == 8 and led.verify() == []
+    # 6 run entries, 2 records and the role's first calibration epoch, recorded with the first record (step 5).
+    assert len(led.entries()) == 8 + 1 and led.verify() == []
+    assert [e.payload["epoch"] for e in audits] == ["tripwire_v1-e1"] * 2
+    assert [p["epoch"] for p in ledger.epoch_records(led, tl.ROLE)] == ["tripwire_v1-e1"]
 
 
 def test_runs_outside_the_ledger_closed_runs_and_runs_without_a_record_are_reported(led, tmp_path):

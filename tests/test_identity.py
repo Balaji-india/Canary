@@ -274,21 +274,25 @@ def runs_in(led, tmp_path, n):
 def test_an_identity_stop_in_a_review_pass_stores_no_audit_and_leaves_the_runs_waiting(tmp_path):
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 3)
-    client, transport = cloud(tmp_path, [body(PASS_REPLY, server_model="vendor/model-x-2027")])
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch="skeptic_d-e1",
-                                   expect_model="vendor/model-x-2026")
-    assert report.audited == [] and report.failures == [] and "identity" in report.stopped
-    assert led.entries(ledger.AUDITED) == [] and led.entries(ledger.AUDIT_FAILED) == []
-    assert len(transport.requests) == 1  # the queue asked nothing more of that model
-    assert [e.payload["run_id"] for e, _ in skeptic._waiting(led, "skeptic_d")] == ["r0", "r1", "r2"]
+    # The first reply opens skeptic_d-e1 with its server model; the second names another one.
+    client, transport = cloud(tmp_path, [body(PASS_REPLY), body(PASS_REPLY, server_model="vendor/model-x-2027")])
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    (epoch,) = ledger.epoch_records(led, "skeptic_d")
+    assert (epoch["epoch"], epoch["model_identity"]) == ("skeptic_d-e1", "vendor/model-x-2026")
+    assert [e.payload["run_id"] for e in led.entries(ledger.AUDITED)] == ["r0"] and report.failures == []
+    assert "identity" in report.stopped and led.entries(ledger.AUDIT_FAILED) == []
+    assert len(transport.requests) == 2  # r2 was not asked: the queue asks nothing more of that model
+    assert [e.payload["run_id"] for e, _ in skeptic._waiting(led, "skeptic_d")] == ["r1", "r2"]
 
 
-def test_a_review_pass_without_an_epoch_on_a_cloud_role_sends_nothing(tmp_path):
+@pytest.mark.parametrize("given", ["smoke", "skeptic_d-e2", "skeptic_a-e1", "skeptic_d-e0", ""])
+def test_a_review_pass_given_anything_but_the_current_epoch_sends_and_stores_nothing(tmp_path, given):
     led = Ledger(tmp_path / "ledger.db")
     runs = runs_in(led, tmp_path, 2)
     client, transport = cloud(tmp_path)
-    report = skeptic.audit_pending(client, led, runs, role="skeptic_d")
-    assert transport.requests == [] and led.entries(ledger.AUDITED) == [] and "identity" in report.stopped
+    before = len(led.entries())
+    report = skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch=given)
+    assert transport.requests == [] and len(led.entries()) == before and "identity" in report.stopped
 
 
 def test_audits_carry_the_epoch_and_who_answered(tmp_path):
@@ -297,11 +301,10 @@ def test_audits_carry_the_epoch_and_who_answered(tmp_path):
     client, _ = cloud(tmp_path, [body(PASS_REPLY, response_id="resp-5", fingerprint="fp_3")])
     skeptic.audit_pending(client, led, runs, role="skeptic_d", epoch="skeptic_d-e1")
     payload = led.entries(ledger.AUDITED)[0].payload
-    assert (payload["epoch"], payload["model_identity"], payload["response_id"], payload["system_fingerprint"]) == \
-        ("skeptic_d-e1", "vendor/model-x-2026", "resp-5", "fp_3")
+    assert (payload["epoch"], payload["model_identity"], payload["response_id"], payload["system_fingerprint"]) ==         ("skeptic_d-e1", "vendor/model-x-2026", "resp-5", "fp_3")
     local_led = Ledger(tmp_path / "local.db")
     local_runs = runs_in(local_led, tmp_path / "l", 1)
     local_client, _ = local(tmp_path / "l", FakeProvider([PASS_REPLY]))
     skeptic.audit_pending(local_client, local_led, local_runs, role="skeptic_a")
     local_payload = local_led.entries(ledger.AUDITED)[0].payload
-    assert local_payload["model_identity"] == "sha256:fake-ska:1" and "epoch" not in local_payload
+    assert (local_payload["epoch"], local_payload["model_identity"]) == ("skeptic_a-e1", "sha256:fake-ska:1")

@@ -430,9 +430,40 @@ def recall_bounds(observations: list[Observation], unreviewed: int) -> tuple[flo
     return caught / total, (caught + unreviewed) / total
 
 
+# ---- strata: how a run was made (Mission 4.3 step 5, amendment 2 items 7a and 13) -----------------------------------
+
+def strata(led: ledger.Ledger) -> dict[str, dict | None]:
+    """Run ID -> its stratum: the creation block of its RAN entry and the Scientist of its PROPOSED entry (tag, and
+    digest when recorded: real runs). None for a run with no creation block: pre-epoch, in no stratum."""
+    proposed = {e.hypothesis_id: e.payload for e in led.entries(ledger.PROPOSED)}
+    found: dict[str, dict | None] = {}
+    for entry in led.entries(ledger.RAN):
+        if "run_id" not in entry.payload:
+            continue
+        creation = entry.payload.get("creation")
+        who = proposed.get(entry.hypothesis_id, {})
+        found[entry.payload["run_id"]] = None if not creation else {
+            "creation": creation, "scientist_tag": who.get("model"), "scientist_digest": who.get("scientist_digest")}
+    return found
+
+
+def same_stratum(a: dict | None, b: dict | None) -> bool:
+    """Same creation block and the same Scientist: digests compared where both runs have one, otherwise tags. A
+    calibration run carries only its base's tag, so a re-pull under the same tag is not seen (a known limit)."""
+    if a is None or b is None or a["creation"] != b["creation"]:
+        return False
+    if a["scientist_digest"] and b["scientist_digest"]:
+        return a["scientist_digest"] == b["scientist_digest"]
+    return a["scientist_tag"] == b["scientist_tag"]
+
+
 def collect_observations(table: sealed.SealedTable, led: ledger.Ledger, role: str = DEFAULT_ROLE,
-                         batch: str | None = None) -> tuple[list[Observation], dict[str, int]]:
+                         batch: str | None = None, epoch: str | None = None) -> tuple[list[Observation], dict[str, int]]:
     """Join the ledger's audits to the sealed table by run ID. `batch` keeps one batch only.
+
+    `epoch` keeps one calibration epoch only (Mission 4.3 step 5): audits of other epochs or none are counted as
+    `other_epoch`, and audits of runs with no creation block (pre-epoch runs, amendment 2 item 7a) as `pre_epoch_run`.
+    Without `epoch` nothing changes, not even the keys of `excluded`, so every existing number stays as it was.
 
     `excluded` counts what was left out and why, so nothing vanishes silently. A run with no audit (for example a
     failed LLM reply) is not a miss and is not an observation: the reviewer never gave an opinion on it. Those are
@@ -441,11 +472,22 @@ def collect_observations(table: sealed.SealedTable, led: ledger.Ledger, role: st
     observations: list[Observation] = []
     excluded = {"other_role": 0, "repeat_audit": 0, "unsealed": 0, "canary_probe": 0, "real": 0, "other_batch": 0}
     seen: set[str] = set()
+    made_with_record: set[str] = set()
+    if epoch is not None:
+        excluded.update(other_epoch=0, pre_epoch_run=0)
+        made_with_record = {e.payload["run_id"] for e in led.entries(ledger.RAN)
+                            if "run_id" in e.payload and e.payload.get("creation")}
     for entry in led.entries(ledger.AUDITED):
         payload = entry.payload
         run_id = payload["run_id"]
         if payload["role"] != role:
             excluded["other_role"] += 1
+            continue
+        if epoch is not None and payload.get("epoch") != epoch:
+            excluded["other_epoch"] += 1
+            continue
+        if epoch is not None and run_id not in made_with_record:
+            excluded["pre_epoch_run"] += 1
             continue
         if run_id in seen:  # the first opinion stands: a later one could be picked for looking better
             excluded["repeat_audit"] += 1

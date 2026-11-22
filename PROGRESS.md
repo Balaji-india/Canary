@@ -109,10 +109,10 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 8 (4.3 steps 4-5: identity in `llm.py`, epochs), then row 9 (RQ4 bank, pool 3
 with the guard on, 5 seeds, q1 and the focus grid).
 
-**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: step 4 built and committed (identity in `llm.py`, legacy key,
-kind `identity`; both lock checks OK). Step 5 (epochs) NOT built: amendment 2 item 7a needs `canary/scientist.py` to
-record run-creation fields (outside the allowed files) and two of its points need the student. Until step 5, every
-cloud review is refused (fail closed). Nothing pushed; ledger 3592 entries, no ledger write.
+**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: DONE: amendment 2 items 1-13; creation block (`9a06039`);
+step-4 point fixes (`eed16fb`); step 5 epochs (committed). NEXT: item 11 (b) once (sealed table read-only through
+`trust`), /challenge of the step-5 work, end printout; then row 9 (RQ4 bank). Nothing pushed; ledger 3592 entries, no
+ledger write by Claude.
 
 **Earlier the same day (Fable session 1, design only):** three build plans written, challenged and committed:
 the baseline guard for B09 (`docs/plans/b09_proposal_guard.md`), Mission 4.1 with the union reviewer
@@ -507,6 +507,30 @@ same task; that the result holds for other prompts, settings, models or a later 
   kept apart in reports), not kind `identity` as item 10 says; (3) an audit served from the cloud cache has no
   `model_identity` (a cache hit has no reply metadata; its key carries the epoch); (4) `cli cloud-smoke --send` and
   `eval/cue_probe.py` on a cloud role are refused until callers get an epoch.
+
+## Build-order row 8, continued (2026-11-22, Opus): amendment 2 item 13; creation block; step-4 fixes; step 5
+- **Amendment 2 item 13** (`1cedb11`; placement of the epoch code corrected in the next commit, before code relied
+  on it): the student's answers to 7a (i)-(iii) and the four step-4 points.
+- **Creation block** (`9a06039`): `scientist.record_ran` writes `creation` (Python, numpy, scikit-learn, pandas,
+  template hash of LF bytes, science hash) into every RAN entry, so the mixer's calibration runs get it with
+  `mixer.py` unchanged; real runs record `scientist_digest` in PROPOSED; calibration runs carry their base's tag only
+  (known limit: do not re-pull or update the Scientist model from the pool 3 build until the RQ4 analysis is done).
+  The reviewer's input is byte-identical with and without the block (test). `scientist.py` is on neither lock's list.
+- **Step-4 points** (`eed16fb`): digest checked again after each fresh local reply; unreadable model list = kind
+  `identity` at resolve with a line in `drift/identity.jsonl`; a cloud cache hit reports the epoch's server model;
+  `cloud-smoke` uses the label `smoke`, `refresh=True`, `cache_write=False` on all three requests.
+- **Step 5 (epochs):** ledger status `calibration_epoch` (hypothesis `epoch:<role>`) with `ledger.current_epoch`,
+  `open_epoch`, `epoch_records`, `is_epoch_of`; `skeptic.llm_identity` and `skeptic.review_epoch` (a new local
+  epoch recorded before the first call with its digest; a new cloud epoch after its first valid reply and before its
+  audit, one run at a time until then; any `epoch` given must be exactly the current one, so `smoke` is refused);
+  every audit and repeat-pass record carries its epoch; tripwire records carry `tripwire_v1`'s epoch
+  (`tripwire_ledger.tripwire_identity`: VERSION plus review-time versions; a library change is `pending`);
+  `trust.collect_observations(..., epoch=)` keeps one epoch and leaves out pre-epoch runs, unchanged without it;
+  `trust.strata`, `trust.same_stratum`. Frozen-list files edited: `canary/skeptic.py` and `canary/trust.py` (allowed,
+  answer 1). Tests: `tests/test_epochs.py` (34); `test_tripwire_ledger` now expects the epoch entry (8 + 1 entries).
+- **Behaviour change to know:** the first review pass of a role after this build writes one `calibration_epoch`
+  entry to the ledger (`skeptic_d-e1` at the RQ4 week's opening sentinel; `tripwire_v1-e1` with the first bank
+  record at row 9). Ledger writes happen only when the student runs a review.
 
 ## Mission 4.3 sitting 1, step 2 run (2026-11-21, Opus, after the student's "go")
 - **Student's answers with the go:** the sealed table is read for this run only, only through `trust`, only for arm L

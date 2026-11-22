@@ -22,7 +22,9 @@ opinion: of other ledger entries it uses only the status flow and which runs alr
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
+import platform
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +46,16 @@ class TripwireLedgerError(ValueError):
 def record_sha256(record: dict) -> str:
     """SHA-256 of the record's canonical JSON (sorted keys), so the same record always gives the same hash."""
     return hashlib.sha256(canonical_json(record).encode("utf-8")).hexdigest()
+
+
+LIBRARIES = ("numpy", "scikit-learn", "pandas")
+
+
+def tripwire_identity(version: str) -> dict:
+    """The declared identity of the tripwire role (amendment 2 items 7, 7a): its VERSION constant and the Python and
+    library versions it executes code with at review time (the replays run here)."""
+    return {"kind": "tripwire", "version": version, "python": platform.python_version(),
+            "libraries": {name: importlib.metadata.version(name) for name in LIBRARIES}}
 
 
 def ledger_payload(run_id: str, record: dict) -> dict:
@@ -138,6 +150,9 @@ def record_runs(run_ids: list[str], led: ledger.Ledger, *, write: bool = False, 
                                   f"{version[:19]}... A changed tripwire is a new reviewer: give it a new VERSION.")
     search = list(folders or []) + [records_dir]
     report = RecordReport()
+    # Every record belongs to the role's calibration epoch (Mission 4.3 step 5): VERSION plus the review-time
+    # library versions; a new epoch is recorded with the first record written in it.
+    plan = ledger.current_epoch(led, ROLE, tripwire_identity(tripwires.VERSION))
     hypothesis_of, latest = _ledger_state(led)
     recorded = recorded_runs(led)
     for run_id in run_ids:
@@ -165,6 +180,9 @@ def record_runs(run_ids: list[str], led: ledger.Ledger, *, write: bool = False, 
         if not write:
             report.would_write.append(run_id)
             continue
+        if plan.is_new:
+            plan = ledger.open_epoch(led, plan, None)
+        payload["epoch"] = plan.epoch
         entry = led.append(hypothesis, ledger.AUDITED, payload)
         latest[hypothesis] = entry.status
         recorded[run_id] = version

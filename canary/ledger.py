@@ -36,10 +36,14 @@ REPLICATED = "replicated"
 ACCEPTED = "accepted"
 ESCALATED = "escalated"
 GRAVEYARD = "graveyard"
+# A reviewer's calibration epoch (Mission 4.3 step 5; see the epoch section below). Its own chain of entries under the
+# hypothesis ID `epoch:<role>`, so it never mixes with a hypothesis's status flow.
+CALIBRATION_EPOCH = "calibration_epoch"
 
 # The status flow from docs/DESIGN.md section 11. None means the hypothesis has no entries yet.
 TRANSITIONS = {
-    None: {PROPOSED},
+    None: {PROPOSED, CALIBRATION_EPOCH},
+    CALIBRATION_EPOCH: {CALIBRATION_EPOCH},
     PROPOSED: {PREREGISTERED, GRAVEYARD},
     PREREGISTERED: {RAN},
     RAN: {AUDITED, AUDIT_FAILED, GRAVEYARD},
@@ -164,6 +168,90 @@ class Ledger:
             return [f"anchor: entry {number} does not hold the anchored hash {expected[:12]}... (the chain was "
                     f"rewritten)"]
         return []
+
+
+# ---- calibration epochs (Mission 4.3 step 5; docs/plans/mission_4_3_drift.md section 2 and amendment 2) --------------
+# Why here: an epoch is a ledger entry, and this is the one module that both the reviewer's path (canary/skeptic.py)
+# and the tripwire ledger writer may import, so neither's isolation changes. Only the generic part lives here; what
+# a reviewer's identity is, is decided by its own module (`skeptic.llm_identity`, `tripwire_ledger.tripwire_identity`).
+#
+# An epoch is one reviewer identity over one stretch of time, written `<role>-e<N>`. A changed declared field opens
+# the next epoch, with the changed fields as its reason; a changed library version of a code-executing reviewer (the
+# tripwires) marks it `regression_check: pending`. The same declared fields with another Ollama digest or cloud server
+# model is a model change, refused by canary/llm.py against the epoch's `model_identity`: nothing opens quietly.
+
+EPOCH_PREFIX = "epoch:"
+
+
+def epoch_hypothesis(role: str) -> str:
+    return f"{EPOCH_PREFIX}{role}"
+
+
+def epoch_id(role: str, n: int) -> str:
+    return f"{role}-e{n}"
+
+
+def is_epoch_of(role: str, value: object) -> bool:
+    """True only for exactly `<role>-e<N>`, N from 1. A label such as "smoke" is never an epoch."""
+    if not isinstance(value, str) or not value.startswith(f"{role}-e"):
+        return False
+    number = value[len(role) + 2:]
+    return number.isdigit() and number[0] != "0" and number.isascii()
+
+
+@dataclass(frozen=True)
+class EpochPlan:
+    """The epoch a review belongs to. `is_new`: not recorded yet (`open_epoch` records it)."""
+
+    role: str
+    epoch: str
+    n: int
+    is_new: bool
+    identity: dict
+    model_identity: str | None  # the recorded digest or server model; None until a new epoch is recorded
+    previous: str | None
+    reason: object
+    regression_check: str
+
+
+def epoch_records(led: Ledger, role: str) -> list[dict]:
+    """The role's epoch records, oldest first."""
+    return [e.payload for e in led.entries(CALIBRATION_EPOCH) if e.hypothesis_id == epoch_hypothesis(role)]
+
+
+def current_epoch(led: Ledger, role: str, identity: dict) -> EpochPlan:
+    """The role's current epoch if `identity` equals its record, else the next one (not yet recorded)."""
+    records = epoch_records(led, role)
+    if not records:
+        return EpochPlan(role, epoch_id(role, 1), 1, True, identity, None, None, "first epoch", "not_needed")
+    last = records[-1]
+    changed = sorted(k for k in set(identity) | set(last["identity"]) if identity.get(k) != last["identity"].get(k))
+    if not changed:
+        return EpochPlan(role, last["epoch"], last["n"], False, identity, last["model_identity"], last["previous"],
+                         last["reason"], last["regression_check"])
+    executes_code = identity.get("kind") == "tripwire"
+    libraries = {"python", "libraries"} & set(changed)
+    reason = {"changed": {k: [last["identity"].get(k), identity.get(k)] for k in changed}}
+    return EpochPlan(role, epoch_id(role, last["n"] + 1), last["n"] + 1, True, identity, None, last["epoch"], reason,
+                     "pending" if executes_code and libraries else "not_needed")
+
+
+def open_epoch(led: Ledger, plan: EpochPlan, model_identity: str | None) -> EpochPlan:
+    """Record a new epoch (append-only). An LLM reviewer needs its model identity; a tripwire role has none."""
+    if not plan.is_new:
+        raise LedgerError(f"{plan.epoch} is already recorded")
+    if plan.identity.get("kind") == "llm" and not model_identity:
+        raise LedgerError(f"{plan.epoch}: an LLM epoch needs a model identity (digest or server model)")
+    records = epoch_records(led, plan.role)
+    if records and records[-1]["n"] >= plan.n:
+        raise LedgerError(f"{plan.role}: {records[-1]['epoch']} was recorded meanwhile; ask for the epoch again")
+    payload = {"epoch": plan.epoch, "role": plan.role, "n": plan.n, "previous": plan.previous,
+               "identity": plan.identity, "identity_sha256": sha256_text(canonical_json(plan.identity)),
+               "model_identity": model_identity, "reason": plan.reason, "regression_check": plan.regression_check,
+               "time": datetime.now(timezone.utc).isoformat()}
+    led.append(epoch_hypothesis(plan.role), CALIBRATION_EPOCH, payload)
+    return EpochPlan(plan.role, plan.epoch, plan.n, False, plan.identity, model_identity, plan.previous, plan.reason,
+                     plan.regression_check)
 
 
 def write_anchor(led: Ledger, path: Path | None = None) -> dict:

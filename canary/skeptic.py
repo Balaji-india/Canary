@@ -57,6 +57,51 @@ def identity_fields(result: llm.LLMResult) -> dict:
     return {k: v for k, v in fields.items() if v is not None}
 
 
+# ---- the reviewer's calibration epoch (Mission 4.3 step 5, amendment 2) --------------------------------------------
+
+REVIEW_TEXT_FILES = ("prompts.py", "review_tasks.py", "blinding.py")  # what shapes the text the reviewer reads
+_TASK_SCHEMAS = {review_tasks.BASELINE: review_tasks.baseline_schema,
+                 review_tasks.GROUNDED: review_tasks._grounded_schema,
+                 review_tasks.CHECKLIST: review_tasks._checklist_schema}  # the schema each task sends, all classes
+
+
+def llm_identity(client: llm.LLM, role: str) -> dict:
+    """The declared identity of an LLM reviewer role (amendment 2 items 7, 7a), read at review time.
+
+    No digest or server model: those are the epoch's model identity, compared on every call by canary/llm.py. No
+    library versions: an LLM reviewer executes no code. The review text is hashed as LF bytes of the files that make
+    it, so any edit of them, a comment too, starts a new epoch (cautious).
+    """
+    provider, model, temperature = client.resolve(role)
+    task = task_of(client.cfg, role)
+    schema = _TASK_SCHEMAS[task](sorted(config.load_yaml("bug_classes.yaml")))
+    digest = hashlib.sha256()
+    for name in REVIEW_TEXT_FILES:
+        data = (Path(__file__).parent / name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name.encode("utf-8") + b"\0" + data + b"\0")
+    identity = {"kind": "llm", "provider": provider, "model": model, "temperature": temperature, "task": task,
+                "review_text_sha256": digest.hexdigest(), "wire_schema_sha256": llm._sha256_json(llm.wire_schema(schema))}
+    entry = client.cloud_entry(role)
+    if entry is not None:
+        identity.update(options=client.options(role), schema_mode=entry.get("schema_mode", "json_schema"))
+    return identity
+
+
+def review_epoch(led: ledger.Ledger, client: llm.LLM, role: str, given: str | None = None) -> ledger.EpochPlan:
+    """The epoch a review pass of `role` runs in. A new local epoch is recorded at once (its digest is known); a new
+    cloud epoch stays new until its first valid reply. `given`, if any, must be exactly that epoch: anything else,
+    "smoke" included, is refused (kind identity) before anything is sent."""
+    if given is not None and not ledger.is_epoch_of(role, given):
+        raise llm.LLMError(f"identity: {given!r} is not an epoch of {role} (an epoch ID is {role}-e<N>)", llm.KIND_IDENTITY)
+    plan = ledger.current_epoch(led, role, llm_identity(client, role))
+    if given is not None and given != plan.epoch:
+        raise llm.LLMError(f"identity: {given} is not {role}'s current epoch ({plan.epoch})", llm.KIND_IDENTITY)
+    if plan.is_new and client.cloud_entry(role) is None:
+        provider, model, _ = client.resolve(role)
+        plan = ledger.open_epoch(led, plan, client.model_digest(provider, model))
+    return plan
+
+
 # Failures that count toward the "N in a row" stop: the endpoint may be down, or refuse every request alike.
 _STREAK_KINDS = (llm.KIND_TIMEOUT_OR_SERVER, llm.KIND_REQUEST_REFUSED)
 
@@ -139,7 +184,7 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
                   chunk_size: int = DEFAULT_CHUNK, stop_after: int = DEFAULT_STOP_AFTER,
                   run_ids: set[str] | None = None,
                   class_order: Callable[[str], list[str]] | None = None,
-                  epoch: str | None = None, expect_model: str | None = None) -> AuditReport:
+                  epoch: str | None = None) -> AuditReport:
     """Review every run still waiting for `role`, storing reviews after each small chunk, so a crash loses very little.
 
     `run_ids` limits the pass to those runs (one batch, or a sample of it). `class_order` gives, per run ID, the order
@@ -156,9 +201,12 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
     nothing about the reviewer, and a trace in the ledger would later count as a failed audit against it. The runs not
     asked simply stay waiting, and the same command continues with them after the reset.
 
-    `epoch` and `expect_model` are passed to every call (amendment 2 of `docs/plans/mission_4_3_drift.md`): a cloud
-    role is refused without an epoch, and a reply from another model identity stops the pass (kind `identity`, a stop
-    kind) with nothing stored. Each stored audit carries the epoch and who answered (`identity_fields`).
+    Every review belongs to the role's current calibration epoch (`review_epoch`, amendment 2 of
+    `docs/plans/mission_4_3_drift.md`): it is found here, so batch reviews started by the mixer get it too. A new
+    local epoch is recorded before the first call; a new cloud epoch after its first valid reply, and until then runs
+    are asked one at a time. Every reply is checked against the epoch's model identity; a mismatch stops the pass
+    (kind `identity`, a stop kind) with nothing stored. `epoch`, if given, must be exactly the current epoch. Each
+    stored audit carries the epoch and who answered (`identity_fields`).
     """
     report = AuditReport()
     bugs = config.load_yaml("bug_classes.yaml")
@@ -184,8 +232,20 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
     server_failures = 0
     done = 0
     stop_reason = None
-    for start in range(0, len(jobs), chunk_size):
-        chunk = jobs[start:start + chunk_size]
+    plan = None
+    if jobs:
+        try:
+            plan = review_epoch(led, client, role, epoch)
+        except llm.LLMError as exc:
+            if exc.kind not in llm.STOP_KINDS:
+                raise
+            report.stopped = f"stopped without storing anything for the runs not yet reviewed: {exc}"
+            return report
+    start = 0
+    while start < len(jobs):
+        size = 1 if plan.is_new else chunk_size  # a new cloud epoch: one run until its server model is recorded
+        chunk = jobs[start:start + size]
+        start += size
         queue = llm.ModelQueue(client)
         prompts_sent, orders = [], []
         for job in chunk:
@@ -197,8 +257,8 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
             system, prompt, schema = review_tasks.build(task, job.blinded, bugs, order)
             prompts_sent.append(prompt)
             orders.append({"class_order": order} if order else {})
-            queue.add(role, prompt, schema, system=system, top_logprobs=top_logprobs, epoch=epoch,
-                      expect_model=expect_model)
+            queue.add(role, prompt, schema, system=system, top_logprobs=top_logprobs, epoch=plan.epoch,
+                      expect_model=plan.model_identity)
         for job, prompt, order, result in zip(chunk, prompts_sent, orders, queue.run()):
             if result.error and result.error_kind in llm.STOP_KINDS:
                 stop_reason = stop_reason or result.error  # nothing stored: the run was not asked, or not answered
@@ -214,6 +274,8 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
                 item = failure
             else:
                 server_failures = 0
+                if plan.is_new:  # the epoch's first valid reply names its server model: record the epoch first
+                    plan = ledger.open_epoch(led, plan, result.model_identity)
                 # Code, not the model, turns the reply into the verdict that trust statistics use.
                 payload = {
                     "run_id": job.run_id, "role": role, "model": result.model, "audit": result.data,
@@ -243,7 +305,7 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
 def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], runs_dir: Path = sandbox.RUNS_DIR,
             done: set[str] | None = None, on_record: Callable[[dict], None] | None = None,
             stop_after: int = DEFAULT_STOP_AFTER, always_score: bool = False,
-            epoch: str | None = None, expect_model: str | None = None) -> list[dict]:
+            epoch: str | None = None) -> list[dict]:
     """Ask the same question again to get token probabilities for audits stored without a score.
 
     Why it is safe: the prompt is rebuilt from the same files and must hash to the audit's stored `prompt_sha256`,
@@ -261,7 +323,9 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
     changed, with `score` None. Without the bypass the cache would hand back the stored reply and every run would look
     perfectly repeatable. A daily-limit or access stop ends the pass with nothing recorded for the run.
 
-    `epoch` and `expect_model` reach every call as in `audit_pending`; each record carries who answered.
+    The epoch is found as in `audit_pending` (a new cloud epoch is recorded after its first valid reply); each
+    record carries the epoch and who answered. A sentinel record carries the reviewer's epoch and makes no run part
+    of an epoch (amendment 2 item 13). An epoch refusal records one `call_failed` (not stored) and ends the pass.
     """
     task = task_of(client.cfg, role)
     bugs = config.load_yaml("bug_classes.yaml")
@@ -278,7 +342,19 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
         elif entry.status == ledger.AUDITED and entry.payload.get("role") == role and entry.payload["run_id"] in run_ids:
             first.setdefault(entry.payload["run_id"], entry)
     records, server_failures = [], 0
-    for run_id in sorted(set(first) - done):
+    pending = sorted(set(first) - done)
+    plan = None
+    if pending:
+        try:
+            plan = review_epoch(led, client, role, epoch)
+        except llm.LLMError as exc:
+            if exc.kind not in llm.STOP_KINDS:
+                raise
+            if on_record:
+                on_record({"role": role, "run_id": pending[0], "task": task, "outcome": "call_failed",
+                           "kind": exc.kind, "retry": True})
+            return records
+    for run_id in pending:
         audit = first[run_id]
         base = {"role": role, "run_id": run_id, "task": task, "audit_entry_hash": audit.hash,
                 "prompt_sha256": audit.payload["prompt_sha256"]}
@@ -294,8 +370,8 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
                 try:
                     # Repeat pass: refresh=True so the cache cannot hand back the stored reply.
                     result = client.call(role, prompt, schema, system=system, top_logprobs=top_logprobs,
-                                         cache_write=False, refresh=repeat_only, epoch=epoch,
-                                         expect_model=expect_model)
+                                         cache_write=False, refresh=repeat_only, epoch=plan.epoch,
+                                         expect_model=plan.model_identity)
                 except llm.LLMError as exc:
                     server_failures = server_failures + 1 if exc.kind in _STREAK_KINDS else 0
                     if on_record:
@@ -304,6 +380,8 @@ def rescore(client: llm.LLM, led: ledger.Ledger, role: str, run_ids: set[str], r
                         break
                     continue  # not stored, so a resume tries it again
                 server_failures = 0
+                if plan.is_new:
+                    plan = ledger.open_epoch(led, plan, result.model_identity)
                 matched = result.data == audit.payload["audit"]
                 scored = (matched or always_score) and not repeat_only
                 record = {**base, "outcome": "matched" if matched else "reply_differs", "model": result.model,
