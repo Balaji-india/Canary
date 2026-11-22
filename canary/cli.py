@@ -547,6 +547,26 @@ def run_without_audit(client: llm.LLM, plan: dict, led: ledger.Ledger, table: se
     return {"ran": len(waiting) - skipped, "skipped": skipped, "length_check": check}
 
 
+def human_queue_bases(pool: dict) -> list[str]:
+    """The pool's bases whose baseline-guard record sends them to the human queue (G3 or G7), as short labels.
+
+    Amendment 1 item 6 of docs/plans/mission_4_2_hidden_truth.md: such a base never enters a calibration batch. A G3
+    clone labelled clean has a control weaker than the library default, which is what B09 plants; a G7 base's arms
+    are the same once defaults are filled in. Bases without a guard record (pools built before the guard) pass.
+    """
+    from canary import baseline_guard
+
+    labels = []
+    for number, base in enumerate(pool.get("bases", []), 1):
+        guard = base.get("guard") or {}
+        if guard.get("outcome") == baseline_guard.HUMAN_QUEUE or guard.get("rule") in (baseline_guard.G3,
+                                                                                         baseline_guard.G7):
+            focus = base.get("focus") or {}
+            labels.append(f"base {number} ({focus.get('dataset')} / {focus.get('metric')} / {focus.get('model')}, "
+                          f"rule {guard.get('rule')})")
+    return labels
+
+
 def cmd_calibrate(args: argparse.Namespace) -> int:
     """Run a batch of canaries, controls and shams only, then have the Skeptic review them. Safe to resume."""
     settings = config.load_yaml("campaign.yaml")["calibrate"]
@@ -574,6 +594,12 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
             return 2
         pool = (json.loads(pool_path.read_text(encoding="utf-8")) if pool_path.exists()
                 else mixer.build_pool(client, led, table))
+        queued = human_queue_bases(pool)
+        if queued:
+            print(f"Pool {pool_path} refused: {len(queued)} base(s) with a human-queue guard result (G3 or G7) never "
+                  f"enter a calibration batch: {'; '.join(queued)}. Stop and paste this; a filtered copy is made under "
+                  f"amendment 1 item 6 of docs/plans/mission_4_2_hidden_truth.md.")
+            return 2
         try:
             plan = mixer.plan_batch(args.batch, args.runs, pool, settings["seed"] if args.seed is None else args.seed,
                                     role=args.role)
@@ -607,14 +633,49 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+# The only model a pool may be built with (amendment 1 item 2 of docs/plans/mission_4_2_hidden_truth.md): a fallback
+# Scientist would make pool 3's bases, and every clone of them, come from another model than the real runs'.
+POOL_SCIENTIST_MODEL = "qwen2.5-coder:7b"
+
+
+def merged_avoid_pool(paths: list[str] | None) -> dict | None:
+    """The bases of every `--avoid` file as one pool, or None without any (amendment 1 item 1).
+
+    `mixer.build_pool` takes one avoid pool; merging here keeps mixer.py unchanged. The merged list is what the
+    Scientist's prompt shows, what its duplicate filter refuses, and what the final repeat check compares with, so a
+    base of any of the files is refused.
+    """
+    if not paths:
+        return None
+    return {"bases": [base for path in paths for base in json.loads(Path(path).read_text(encoding="utf-8"))["bases"]]}
+
+
+def scientist_model_problem(client: llm.LLM) -> str | None:
+    """Why a pool may not be built with this client's Scientist, or None if it resolves to exactly the pool model."""
+    try:
+        _, model, _ = client.resolve("scientist")
+    except llm.LLMError as exc:
+        return f"the Scientist's model could not be resolved: {exc}"
+    if model != POOL_SCIENTIST_MODEL:
+        return (f"the Scientist resolves to {model!r}, not {POOL_SCIENTIST_MODEL!r}. A pool is built only with "
+                f"{POOL_SCIENTIST_MODEL} (no fallback); check `ollama list`, and never pull or update it")
+    return None
+
+
 def cmd_build_pool(args: argparse.Namespace) -> int:
-    """Ask the Scientist for a new pool of bases over the fixed grid, avoiding an earlier pool's bases."""
+    """Ask the Scientist for a new pool of bases over the fixed grid, avoiding every earlier pool's bases."""
     out = Path(args.out)
     if out.exists():
         print(f"{out} already exists. A pool is written once; choose another file name.")
         return 2
-    avoid = json.loads(Path(args.avoid).read_text(encoding="utf-8")) if args.avoid else None
-    client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
+    avoid_files = list(args.avoid or [])
+    avoid = merged_avoid_pool(avoid_files)
+    client = llm.LLM()
+    problem = scientist_model_problem(client)
+    if problem:
+        print(f"Pool refused before asking anything: {problem}.")
+        return 2
+    led, table = ledger.Ledger(), sealed.SealedTable()
     try:
         pool = mixer.build_pool(client, led, table, out, avoid_pool=avoid)
     except mixer.MixerError as exc:
@@ -622,9 +683,10 @@ def cmd_build_pool(args: argparse.Namespace) -> int:
         return 1
     finally:
         client.release()
-    shared = len(mixer.pool_keys(pool) & mixer.pool_keys(avoid)) if avoid else 0
+    shared = [f"{len(mixer.pool_keys(pool) & mixer.pool_keys(merged_avoid_pool([f])))} shared with {f}"
+              for f in avoid_files] or ["0 shared with no earlier pool"]
     print(f"Pool written to {out}: {len(pool['bases'])} bases kept, {len(pool['dropped'])} dropped, "
-          f"{shared} shared with {args.avoid or 'no earlier pool'}.")
+          f"{', '.join(shared)}.")
     return 0
 
 
@@ -876,7 +938,8 @@ def main(argv: list[str] | None = None) -> int:
     calibrate_parser.set_defaults(func=cmd_calibrate)
     pool_parser = sub.add_parser("build-pool", help="ask the Scientist for a new pool of bases over the fixed grid")
     pool_parser.add_argument("--out", required=True, help="new pool file, e.g. data/calibration/pool-2.json")
-    pool_parser.add_argument("--avoid", help="an earlier pool whose bases must not come back")
+    pool_parser.add_argument("--avoid", action="append",
+                             help="an earlier pool whose bases must not come back; give it once per pool file")
     pool_parser.set_defaults(func=cmd_build_pool)
     length_parser = sub.add_parser("length-check", help="the length gate: blinded size must not reveal run types")
     length_parser.add_argument("--batch", help="check a batch's runs (after they ran, before any audit)")
