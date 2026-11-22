@@ -71,7 +71,7 @@ Kind B has its own pass marks, simulated in step 1 for its smaller sizes before 
 **Three reviewers, same runs:** the union (primary), `skeptic_d` alone, the tripwires alone. Supports: all 20
 variants for every one of them (hidden-truth populations, `mission_4_1_trust.md` section 2).
 
-### 2b. Proposed in the roadmap pass (2026-11-15), pending the student's OK
+### 2b. Proposed in the roadmap pass (2026-11-15), approved by the student (2026-11-19)
 From `docs/plans/roadmap_challenge_2026-11-15.md`, findings 2, 5, 6 and 7. None changes a pass mark above; each
 adds something, and all are fixed before any review exists.
 1. **Kind D, guarded support.** Audited canaries are drawn evenly from the 17 supported variants only (no B09,
@@ -267,10 +267,10 @@ section 4), under the same reviewer snapshot.
 3. Levels 0, 0.10, 0.30, 0.50 and 100 audited runs: **yes.**
 4. The bank is `rq4-bank-1` on a fresh pool 3, not `tripwire-test-1` (section 2a): **decided the same day.**
 
-**Open (roadmap pass, 2026-11-15; section 2b):** kind D; the B06-subtle top-up; the bound's median upper end and
-the naive baselines; the decisive-share check and the `seeds_per_arm` decision before pool 3. Recommended: yes to
-each. They are decisions 2, 3 and 4 of `docs/plans/roadmap_challenge_2026-11-15.md`; its decision 11 (the RQ3
-lock before step 4) was added in the second read of 2026-11-16.
+**Approved 2026-11-19 (roadmap pass, 2026-11-15; section 2b):** kind D; the B06-subtle top-up; the bound's median
+upper end and the naive baselines; the decisive-share check and the `seeds_per_arm` decision before pool 3: yes to
+each, as recommended. They are decisions 2, 3 and 4 of `docs/plans/roadmap_challenge_2026-11-15.md`; its decision
+11 (the RQ3 lock before step 4) was added in the second read of 2026-11-16.
 
 ## 11. Amendment 1 (2026-11-22, Opus, build-order row 9): the student's answers before pool 3
 Written and committed before pool 3 is built and before any code relies on it. The seven points come from the row-9
