@@ -150,5 +150,6 @@ def test_the_guard_off_gives_todays_behaviour_exactly(tmp_path, led, table, monk
     assert locked["control_config"] == CONFOUNDED["control_config"] and len(provider.calls) == 1
     run_flow(tmp_path, led, monkeypatch, locked, model)
     (entry,) = led.entries(ledger.PROPOSED)
-    assert entry.payload == {"hypothesis": locked["hypothesis"], "model": model}
+    # Still exactly these keys; the Scientist's digest joined them with amendment 2 item 13 (real runs only).
+    assert entry.payload == {"hypothesis": locked["hypothesis"], "model": model, "scientist_digest": f"sha256:fake-{model}"}
     assert calls == [] and guard_log() == [] and not baseline_guard.LOG_PATH.exists()

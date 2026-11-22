@@ -5,7 +5,9 @@ The LLM only fills in a proposal. Everything after that (the checks, the hash, t
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
+import platform
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,30 @@ PREVIOUS_SHOWN = 10  # how many earlier hypotheses the prompt lists, to keep it 
 # Guard records of accepted proposals, by pre-registration hash, until run_locked stores them in the ledger. The record
 # travels beside the lock, never inside it: the lock is what the reviewer sees and what clones copy (plan trap 1).
 _GUARDED: dict[str, dict] = {}
+# Who proposed each accepted lock (tag and, for a local model, digest), by pre-registration hash, until run_locked stores
+# it in the PROPOSED entry. Beside the lock, never inside it, for the same reason as the guard record (amendment 2 of
+# docs/plans/mission_4_3_drift.md, item 13).
+_PROPOSER: dict[str, dict] = {}
+
+CREATION_LIBRARIES = ("numpy", "scikit-learn", "pandas")
+
+
+def creation_fields() -> dict:
+    """How a run was made, recorded in its RAN entry when it is made (amendment 2, items 7a and 13).
+
+    Python and library versions of this interpreter: the sandbox runs the script with the same `sys.executable`, so
+    these are the versions the run executed with. The template hash is the SHA-256 of the experiment template with
+    CRLF turned into LF (a checkout must not change it); the science hash is the SHA-256 of the canonical JSON of the
+    `science` block and `seeds_per_arm` of config/campaign.yaml, which together fix how every run is set up. None of
+    this differs between run types of one batch, and none of it is in the run folder, so the reviewer never sees it.
+    """
+    campaign = load_yaml("campaign.yaml")
+    science = {"science": campaign["science"], "seeds_per_arm": campaign["seeds_per_arm"]}
+    template = codegen.TEMPLATE_PATH.read_bytes().replace(b"\r\n", b"\n")
+    return {"python": platform.python_version(),
+            "libraries": {name: importlib.metadata.version(name) for name in CREATION_LIBRARIES},
+            "template_sha256": hashlib.sha256(template).hexdigest(),
+            "science_sha256": hashlib.sha256(prereg.canonical_json(science).encode("utf-8")).hexdigest()}
 
 
 class ProposalRejected(RuntimeError):
@@ -165,6 +191,7 @@ def propose(client: llm.LLM, question_id: str, led: Ledger, table: sealed.Sealed
         locked = prereg.build_prereg(result.data, question, science, campaign["seeds_per_arm"])
         feedback = proposal_problem(locked, earlier_keys, guard=bool(science.get("baseline_guard", False)))
         if feedback is None:
+            _PROPOSER[prereg.prereg_hash(locked)] = {"tag": result.model, "digest": result.model_identity}
             return locked, result.model
     raise ProposalRejected(f"no acceptable proposal after {science['proposal_attempts']} attempts: {feedback}")
 
@@ -210,6 +237,7 @@ def record_ran(led: Ledger, hypothesis_id: str, locked: dict, digest: str, recor
     led.append(hypothesis_id, ledger_module.RAN, {
         "run_id": record["run_id"], "run_status": record["status"], "reason": record["reason"],
         "prereg_sha256": digest, "results_sha256": results_sha256, "script_sha256": script_sha256, "verdict": verdict,
+        "creation": creation_fields(),
     })
     return verdict
 
@@ -225,6 +253,9 @@ def run_locked(locked: dict, model: str, led: Ledger, table: sealed.SealedTable,
     hypothesis_id = str(uuid.uuid4())
     digest = prereg.prereg_hash(locked)
     proposed = {"hypothesis": locked["hypothesis"], "model": model}
+    proposer = _PROPOSER.pop(digest, None)
+    if proposer is not None and proposer["tag"] == model and proposer["digest"]:
+        proposed["scientist_digest"] = proposer["digest"]  # real runs: the Scientist's tag and digest (item 13)
     if guard_enabled():
         proposed["guard"] = _guard_record(locked, digest)
     led.append(hypothesis_id, ledger_module.PROPOSED, proposed)
