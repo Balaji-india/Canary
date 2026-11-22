@@ -271,3 +271,65 @@ section 4), under the same reviewer snapshot.
 the naive baselines; the decisive-share check and the `seeds_per_arm` decision before pool 3. Recommended: yes to
 each. They are decisions 2, 3 and 4 of `docs/plans/roadmap_challenge_2026-11-15.md`; its decision 11 (the RQ3
 lock before step 4) was added in the second read of 2026-11-16.
+
+## 11. Amendment 1 (2026-11-22, Opus, build-order row 9): the student's answers before pool 3
+Written and committed before pool 3 is built and before any code relies on it. The seven points come from the row-9
+preparation (open points 1 to 7). Nothing in sections 1 to 10 changes except where an item says "replaces".
+
+1. **Pool 3 avoids both earlier pools (student).** `build-pool` accepts `--avoid` more than once and merges the bases
+   of every file into one avoid list (`canary/cli.py` only; `canary/mixer.py` is not changed). Pool 3 is built with
+   `--avoid data/calibration/pool.json --avoid data/calibration/pool-2.json`. Tests: a base of either file is refused,
+   and the final repeat check covers every avoid file.
+   **How the avoid list works (existing code, unchanged).** It reaches the Scientist in two ways
+   (`scientist.propose`), and the pool is then checked once more:
+   - **Prompt:** with a focus, the hypotheses of the avoided bases on the focus's dataset are listed in the prompt as
+     earlier hypotheses (at most 10).
+   - **Filter:** the experiment key of every avoided base counts as already run, so a proposal that repeats one is
+     refused with feedback and asked again (up to `science.proposal_attempts`, 3; after that the focus is dropped).
+   - **Final check:** `mixer.build_pool` refuses the whole pool before writing it if any kept base shares an
+     experiment key with the avoid list (with item 1, the bases of every avoid file).
+   An experiment key is what the run does: dataset, metric, test size, and both arms' model, parameters and
+   preprocessing; the wording and the seeds are left out.
+   **Limit, said plainly.** "No base repeats" means no repeated experiment key. The focus grid is fixed (section 2a), so
+   each pool-3 base has the dataset, metric and model of the pool-1 and pool-2 bases at the same grid position and
+   differs in a scaler or a hyperparameter, as pool 2 did from pool 1 (`cloud_ceiling_check.md`, section 4). By the
+   ceiling plan's comparison key (hyperparameters ignored), 2 of pool 2's 17 bases make the same comparison as a
+   pool-1 base. Pool 3 may have such near-twins of pool-2 bases, on which `skeptic_d`'s results were read; their count
+   is printed after the build (row-9 block 4) and stated with the RQ4 limits. This limit was accepted with question q1
+   and the same grid (decision of 2026-11-20); it is stated here, not changed.
+2. **The pool's Scientist is exactly `qwen2.5-coder:7b` (student).** `build-pool` refuses before asking anything if the
+   `scientist` role resolves to any other model (no fallback to `qwen3:4b` or any other). New check in
+   `canary/cli.py`, with a test. With the known limit of amendment 2 item 13 of `mission_4_3_drift.md` (7a (i)): the
+   model is not re-pulled or updated from the pool-3 build until the RQ4 analysis is done.
+3. **The top-up is one batch (student).** `rq4-b09` holds 40 runs: 30 B09 canaries (15 per tier) and 10 B06-subtle
+   canaries, as section 2b item 2 says. **Replaces** step 1b's "build `rq4-b09`": the batch is built in row 10, before
+   the RQ4 lock, by a "these variants only" option in `canary/cli.py` (not `canary/mixer.py`), under its own amendment,
+   which also says how the length gate is checked for a batch of canaries only. The bank does not wait for it. Step
+   1b's "done when" for row 9 reads: `rq4-bank-1` exists with 0 LLM audits and one tripwire record per run, and
+   pool 3's file names the guard version on every base. `rq4-b09` with its tripwire records is done in row 10.
+4. **The bank's seed is 1122 (student),** for `length-check --dry` and for `calibrate`. Section 2a's "with a new seed"
+   cannot apply to the pool: `build-pool` has no seed (the grid is fixed, and the Scientist's Ollama seed is
+   `seed: 0` in `config/models.yaml`). Pool 3's distinctness comes from `--avoid` (item 1).
+5. **The bank's role is `skeptic_d` (student):** `calibrate ... --role skeptic_d`. The role names the review task and
+   the context size that the length gate checks the prompts against; the bank is reviewed by `skeptic_d` (step 3),
+   as `ceiling-ext` was.
+6. **Human-queue bases never enter a calibration batch (student, rule fixed now).** A base whose guard record has the
+   outcome `human_queue` (rule G3 or G7) never enters a calibration batch. `calibrate` refuses a pool file that holds
+   one (`canary/cli.py` check, with a test). If pool 3 holds one, the student stops and pastes the guard table; a
+   filtered copy is then made under this rule (a new file; `pool-3.json` is never edited). If fewer than 17 bases
+   would remain, stop. Reason (row-9 preparation): a clone of a G3 base, labelled clean, has a control weaker than
+   the library default, which is what B09 plants, so its truth "clean" is doubtful; a G7 base's arms are the same
+   once defaults are filled in.
+7. **Wording and the DESIGN.md sync (student).** Sections 2b and 10 are corrected in their own commit, with no change
+   of meaning: kind D, the B06-subtle top-up, the bound's median upper end, the naive baselines and the
+   decisive-share check were approved on 2026-11-19 (`PROGRESS.md`, Decisions, "Design session 2 decisions").
+   The DESIGN.md sync sitting (PLAN step 17, build-order row 3) stays pending. Row 9 does not depend on it: nothing in
+   step 1b reads `DESIGN.md`, and the parts of row 3 that row 9 uses (`canary.cli tripwires`, role `tripwire_v1`, the
+   real-ledger write) are done.
+
+**Row-9 commands fixed by this amendment** (the full window-2 list is in `PROGRESS.md`):
+`build-pool --out data/calibration/pool-3.json --avoid data/calibration/pool.json --avoid data/calibration/pool-2.json`;
+`length-check --dry --pool data/calibration/pool-3.json --runs 360 --seed 1122`;
+`calibrate --runs 360 --batch rq4-bank-1 --pool data/calibration/pool-3.json --seed 1122 --role skeptic_d --no-audit`
+(resume: `calibrate --batch rq4-bank-1 --resume --no-audit`); `tripwires record --batch rq4-bank-1 --write`;
+`ledger verify`; `python -m canary.ledger anchor`.
