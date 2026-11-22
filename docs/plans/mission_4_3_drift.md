@@ -588,3 +588,47 @@ says "replaces". Four points are marked **For the student** and are not decided 
     4. Item 11 (b) is allowed once: `rq4_power.measured_counts` in a temporary copy, the sealed table read-only
        through `trust`, its SHA-256 checked before and after, only counts and "parity OK" printed, no run IDs, arm R
        never read.
+13. **The student's answers to 7a's three points and to the four step-4 points (2026-11-22, the third "go").**
+    Written before the code that relies on them.
+    - **7a (i): the creation block.** `scientist.record_ran` writes a `creation` block into every `ran` payload: Python
+      version; numpy, scikit-learn and pandas versions; the template hash; the science hash (item 7). Every run gets it,
+      real and calibration alike, because the mixer's calibration runs also go through `record_ran`; `mixer.py` is not
+      changed. Real runs also get the Scientist's tag and digest in their `proposed` entry. **Rule:** a calibration run
+      whose only missing field is the Scientist digest is not pre-epoch; its Scientist identity is its base's tag.
+      **Known limit:** a tag-only identity cannot see a model re-pulled under the same tag, so the student does not
+      re-pull or update the Scientist model from the pool 3 build until the RQ4 analysis is done. A test shows the
+      reviewer's input (the prompt and everything the blinded review reads) is byte-identical with and without the
+      creation block.
+    - **7a (ii): the interim sentinel.** A sentinel record carries the reviewer's epoch; it makes no run part of an
+      epoch. The 4.2 trigger and the row-16 flip rate are counted within `skeptic_d-e1`, closing pass against opening
+      pass, out of 20.
+    - **7a (iii): strata.** Epochs cover the reviewer only; creation fields make strata. Matching rule: compare
+      digests where both runs have one, otherwise tags. A new stratum needs its own minimum calibration (12 per
+      supported class, 60 clean). **Rule for Mission 4.1 sitting 2:** `canary/gate.py` judges a real run only against
+      its own stratum in the current union epoch; a real run whose stratum has no complete calibration gets "closed".
+      Item 9 (h) covers only review-time libraries (the tripwire role).
+    - **Step-4 point 1.** The Ollama digest is re-read after each fresh local reply; a change refuses the reply (kind
+      `identity`, not cached). Item 10's second sentence is replaced by: "The digest is read at session start and
+      checked again after each fresh reply."
+    - **Step-4 point 2.** A local role whose model list cannot be read raises kind `identity` at resolve, nothing
+      stored, and appends one line to `data/drift/identity.jsonl` (time, role, "model list unreadable").
+    - **Step-4 point 3.** A cloud cache hit's `model_identity` comes from the epoch record's server model, with
+      `cached: true`; the cache table does not change.
+    - **Step-4 point 4.** `cloud-smoke` uses the label `smoke` with `refresh=True` and `cache_write=False` on all three
+      requests and stores no audit. A test shows `smoke` is never accepted as an epoch by any review path.
+      `eval/cue_probe.py`: nothing to do (it always asks for token probabilities, which cloud roles refuse).
+    **Details Opus adds to build these (no new rule):**
+    - **Where the epoch code lives.** In a new module `canary/epochs.py`, with `drift.current_epoch` as a re-export.
+      Reason: `skeptic.audit_pending` must find the epoch itself (the mixer's batch reviews call it and `mixer.py`
+      may not change), and step 6 puts the sentinel draw, which reads the sealed table, into `canary/drift.py`. Code on
+      the reviewer's path must never reach the sealed table (`tests/test_skeptic.py`), so the epoch code cannot live
+      in a module that will. `canary/epochs.py` imports only modules already allowed for `skeptic.py`.
+    - **An epoch named by a caller must be the role's current one.** An epoch ID has the form `<role>-e<N>`; a review
+      path given any other value (`smoke` included) refuses with kind `identity` before anything is sent. The
+      expected model identity is never given by a caller of a review path: it comes from the epoch record.
+    - **The first replies of a new cloud epoch.** Until the epoch record exists, a review pass asks one run at a time,
+      so no second reply is accepted before there is a recorded server model to compare it with.
+    - **Tripwire records carry `tripwire_v1`'s epoch** (`canary/tripwire_ledger.py`); its identity is
+      `tripwires.VERSION` plus the review-time Python and library versions.
+    - **Pre-epoch runs in `trust`.** `trust.collect_observations` given an epoch also leaves out runs whose `ran` entry
+      has no creation block (counted as `pre_epoch_run`); without an epoch it behaves exactly as before.
