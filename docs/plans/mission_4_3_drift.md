@@ -618,11 +618,14 @@ says "replaces". Four points are marked **For the student** and are not decided 
       requests and stores no audit. A test shows `smoke` is never accepted as an epoch by any review path.
       `eval/cue_probe.py`: nothing to do (it always asks for token probabilities, which cloud roles refuse).
     **Details Opus adds to build these (no new rule):**
-    - **Where the epoch code lives.** In a new module `canary/epochs.py`, with `drift.current_epoch` as a re-export.
-      Reason: `skeptic.audit_pending` must find the epoch itself (the mixer's batch reviews call it and `mixer.py`
-      may not change), and step 6 puts the sentinel draw, which reads the sealed table, into `canary/drift.py`. Code on
-      the reviewer's path must never reach the sealed table (`tests/test_skeptic.py`), so the epoch code cannot live
-      in a module that will. `canary/epochs.py` imports only modules already allowed for `skeptic.py`.
+    - **Where the epoch code lives (corrected while building, before any code relied on it).** The generic part
+      (`epoch_id`, `is_epoch_of`, `current_epoch`, `open_epoch`, `epoch_records`) in `canary/ledger.py`: an epoch is
+      a ledger entry, and `ledger.py` is the one module both the reviewer's path and the tripwire ledger writer may
+      import, so no isolation test changes. The LLM reviewer's identity and `review_epoch` in `canary/skeptic.py`
+      (`skeptic.audit_pending` must find the epoch itself: the mixer's batch reviews call it and `mixer.py` may not
+      change); the tripwire identity in `canary/tripwire_ledger.py`; strata in `canary/trust.py`. The plan's name
+      `drift.current_epoch` is `ledger.current_epoch`: `canary/drift.py` stays free of Canary imports (its sitting-1
+      test), and step 6 puts the sealed-table draw there. No new module.
     - **An epoch named by a caller must be the role's current one.** An epoch ID has the form `<role>-e<N>`; a review
       path given any other value (`smoke` included) refuses with kind `identity` before anything is sent. The
       expected model identity is never given by a caller of a review path: it comes from the epoch record.
