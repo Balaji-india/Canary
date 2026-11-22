@@ -257,8 +257,10 @@ def audit_pending(client: llm.LLM, led: ledger.Ledger, runs_dir: Path = sandbox.
             system, prompt, schema = review_tasks.build(task, job.blinded, bugs, order)
             prompts_sent.append(prompt)
             orders.append({"class_order": order} if order else {})
+            # A new cloud epoch's first reply must be fresh: a reply cached under its ID before a crash (cache
+            # written, epoch not yet recorded) names no server model, so the epoch could not be recorded from it.
             queue.add(role, prompt, schema, system=system, top_logprobs=top_logprobs, epoch=plan.epoch,
-                      expect_model=plan.model_identity)
+                      expect_model=plan.model_identity, refresh=plan.is_new)
         for job, prompt, order, result in zip(chunk, prompts_sent, orders, queue.run()):
             if result.error and result.error_kind in llm.STOP_KINDS:
                 stop_reason = stop_reason or result.error  # nothing stored: the run was not asked, or not answered

@@ -246,3 +246,20 @@ def test_the_tripwire_identity_is_the_version_and_the_review_time_versions(monke
     assert identity["libraries"] == scientist.creation_fields()["libraries"]
     assert identity["python"] == scientist.creation_fields()["python"]
     assert prereg.canonical_json(identity)  # JSON-safe, so its hash can be stored
+
+
+def test_a_reply_cached_under_a_new_epochs_id_before_a_crash_is_not_used_to_record_it(tmp_path):
+    """/challenge: the cache was written but the epoch record was not (a crash between). The next pass asks again."""
+    led = Ledger(tmp_path / "ledger.db")
+    runs = runs_in(led, tmp_path, 1)
+    client, transport = cloud(tmp_path, [body(PASS_REPLY), body(PASS_REPLY)])
+    job = skeptic._prepare(led.entries(ledger.RAN)[0], led.entries(ledger.PREREGISTERED)[0].payload, runs)
+    from canary import config, review_tasks
+    system, prompt, schema = review_tasks.build("baseline", job.blinded, config.load_yaml("bug_classes.yaml"))
+    client.call("skeptic_d", prompt, schema, system=system, epoch="skeptic_d-e1")  # cached, no epoch record
+    assert len(transport.requests) == 1 and ledger.epoch_records(led, "skeptic_d") == []
+    skeptic.audit_pending(client, led, runs, role="skeptic_d")
+    assert len(transport.requests) == 2  # asked again, not served from the cache
+    (record,) = ledger.epoch_records(led, "skeptic_d")
+    assert record["model_identity"] == "vendor/model-x-2026"
+    assert led.entries(ledger.AUDITED)[0].payload["cached"] is False

@@ -109,10 +109,10 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 8 (4.3 steps 4-5: identity in `llm.py`, epochs), then row 9 (RQ4 bank, pool 3
 with the guard on, 5 seeds, q1 and the focus grid).
 
-**Stopped at:** row 8 (4.3 steps 4-5), 2026-11-22: DONE: amendment 2 items 1-13; creation block (`9a06039`);
-step-4 point fixes (`eed16fb`); step 5 epochs (committed). NEXT: item 11 (b) once (sealed table read-only through
-`trust`), /challenge of the step-5 work, end printout; then row 9 (RQ4 bank). Nothing pushed; ledger 3592 entries, no
-ledger write by Claude.
+**Stopped at:** row 8 (4.3 steps 4-5) DONE 2026-11-22: amendment 2 items 1-13; creation block; step-4 point fixes;
+step 5 epochs; item 11 (a) and (b) passed; /challenge done (one gap fixed). NEXT: row 9 (RQ4 bank: pool 3 with the
+guard on, student's window); first cloud review after this build opens `skeptic_d-e1`. Nothing pushed; ledger 3592
+entries, no ledger write by Claude.
 
 **Earlier the same day (Fable session 1, design only):** three build plans written, challenged and committed:
 the baseline guard for B09 (`docs/plans/b09_proposal_guard.md`), Mission 4.1 with the union reviewer
@@ -531,6 +531,23 @@ same task; that the result holds for other prompts, settings, models or a later 
 - **Behaviour change to know:** the first review pass of a role after this build writes one `calibration_epoch`
   entry to the ledger (`skeptic_d-e1` at the RQ4 week's opening sentinel; `tripwire_v1-e1` with the first bank
   record at row 9). Ledger writes happen only when the student runs a review.
+- **Item 11 (b), passed (run once, as allowed):** temporary copies of the ledger and the sealed table; the sealed
+  table read only through `trust` inside `rq4_power.measured_counts`; arm R not read. 12 parity checks against the
+  locked result files, all equal (skeptic_d canaries flagged 46 of 60, clean passed 60 of 60; tripwire_v1 clean passed
+  159 of 160, B06 subtle 10 of 10; union parts on task-dev-2 and ceiling-ext as committed). Filtered by
+  `skeptic_d-e1`: 0 observations (all 120 existing audits pre-epoch). Real ledger and sealed table SHA-256 unchanged.
+  "parity OK".
+- **/challenge of the step-5 work:** one real gap fixed: a reply cached under a new cloud epoch's ID before a crash
+  (cache written, epoch not yet recorded) would have been served on the next pass with no server model, and recording
+  the epoch would have failed; the first reply of a new cloud epoch now bypasses the cache (test fails without the
+  fix). Six mutants of the step-5 code (no new epoch on a change; library change never pending; a given epoch not
+  validated; trust ignoring the epoch; trust keeping pre-epoch runs; no one-at-a-time for a new cloud epoch) are each
+  caught. Left, with reasons: (1) two processes opening the same epoch at once is checked but not atomic (one user, one
+  window); (2) the repeat pass's `verdict_changed` compares with the first stored audit, which for the interim sentinel
+  is arm L's pre-epoch audit: the 4.2 trigger and the row-16 flip rate must be counted closing pass against opening
+  pass (item 13), not from that field; the code that counts them comes at row 16; (3) pool-base Scientist digests
+  are not recorded (known limit, item 13); (4) `gate.py` does not exist yet, so the stratum and pending-check rules
+  are recorded for 4.1 sitting 2, not enforced; (5) `pytest -q` is at 25 s (27 s wall), near the 30 s limit.
 
 ## Mission 4.3 sitting 1, step 2 run (2026-11-21, Opus, after the student's "go")
 - **Student's answers with the go:** the sealed table is read for this run only, only through `trust`, only for arm L
