@@ -51,7 +51,8 @@ Claude updates this at the end of every mission. If a mission stops early, write
     (`docs/plans/b09_proposal_guard.md`; sitting 1 built and wired 2026-11-20, sitting 2 (the measurement) not done)
     before any real finding can be auto-accepted.
 - [ ] 4.2 Hidden-truth validation (RQ4)
-  - Designed 2026-11-15 (`docs/plans/mission_4_2_hidden_truth.md`), not built, not locked.
+  - Designed 2026-11-15 (`docs/plans/mission_4_2_hidden_truth.md`), not locked. Bank `rq4-bank-1` built 2026-11-23
+    (row 9; 360 runs on `pool-3m.json`, not audited); RQ4 code and lock (row 10) next.
 - [ ] 4.3 Control chart and drift alarms
   - Designed 2026-11-15 (`docs/plans/mission_4_3_drift.md`), not built.
   - **Sitting 1 done (2026-11-21):** steps 1-3 built (`canary/drift.py`; `--demo` fires R1, R2, R3 once each;
@@ -106,13 +107,52 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **M9 Stretch:** novelty auditor · more domains · cloud Scientist · tree search
 
 ## In progress
-**Current focus:** build-order row 9 (RQ4 bank: prepared, runs in the student's window), then row 10 (RQ4 code
-and lock, with the variants-only option for `rq4-b09`).
+**Current focus:** build-order row 10 (RQ4 code and lock, with the variants-only option for `rq4-b09` under its own
+amendment).
 
-**Stopped at:** row 9 block 3 ran in the student's window 2026-11-22: `pool-3.json` kept 10 of 18 bases (7 repeats of
-pools 1/2, 1 identical arms), short of 17, so the student stopped (no ledger write; `pool-3.json` kept, never edited).
-Mission 4.2 amendment 2 (`ce64bbc`), Mission 3.1 note (`26eabdd`), `cli.py` round builder and merge (`d9b855e`).
-NEXT: the student runs the "Row 9, continued" blocks below. Nothing pushed; ledger 3592 entries.
+**Stopped at:** row 9 DONE 2026-11-23 in the student's window: `rq4-bank-1` (360 runs, no audit) built on
+`pool-3m.json` (18 bases) with 360 `tripwire_v1` records (epoch `tripwire_v1-e1`); ledger 5033 entries, anchored
+(`d8eca69`, pushed). See "Row 9 done" below. NEXT: row 10, RQ4 code and lock, starting with a read-only Part A
+(read `mission_4_2_hidden_truth.md` steps 1-2 and amendments 1-2, and the code row 10 touches, before any change).
+`rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Row 9 done (2026-11-23, student's window; recorded by Opus): `rq4-bank-1` on `pool-3m.json`
+The student's window-2 output, checked read-only against the files on 2026-11-23 (no per-run truth or sealed-table
+row of `rq4-bank-1` read; no model call, no ledger write, no batch).
+- **Block 2 again:** both lock checks OK; ledger verify OK, 3592 entries (the before-bank ledger backup has 3592).
+- **Ollama:** `qwen2.5-coder:7b`, ID `dae161e27b0e`.
+- **Block 3a, round 3:** `pool-3-r3.json`: 8 kept, 1 dropped (breast_cancer / roc_auc / logistic_regression,
+  identical arms after 3 attempts); 0 shared experiment keys with pools 1, 2 and 3; every base `qwen2.5-coder:7b`.
+- **Block 3b, merge:** `pool-3m.json`: 17 check PASSED, 18 bases (10 from `pool-3.json`, 8 from `pool-3-r3.json`,
+  source hashes stored); 0 shared keys within it or with pools 1 and 2; no human-queue base; every base guard v1 and
+  `qwen2.5-coder:7b`. Round 4 (block 3c) not needed, not built.
+- **Block 4:** guard 16 ok (G6), 2 warn (G4 weak_regime: diabetes / f1 / svm, digits / accuracy / svm); near-twins
+  0 of 18 (ceiling comparison key against pools 1 and 2).
+- **Block 5:** dry length gate PASSED (seed 1122): 360 runs, 200 canaries.
+- **Block 6:** `calibrate` `rq4-bank-1` (`pool-3m.json`, seed 1122, role `skeptic_d`, `--no-audit`): 360 runs done,
+  0 skipped, nothing audited; length gate PASSED (`campaign.log` 2026-11-23 11:41-12:48 UTC).
+- **Block 7:** tripwire dry run as expected (360 without a record).
+- **Block 8:** `tripwires record --write`: 360 written, 0 refused, version `v1:765b9cc1ae237180...`. The 360 new
+  records were saved in `data\tripwires\v1\` (360 files dated 2026-11-23; `v1\` now holds 620 files). The printout
+  line "records from data\tripwires\test\rq4-bank-1" names the folder searched for stored records (none found, so
+  each run was replayed; `canary/cli.py:986-989`), not where they were saved.
+- **Block 9:** `tripwires verify` OK (800 entries under `tripwire_v1`); one `calibration_epoch` entry (4673,
+  `epoch:tripwire_v1`).
+- **Block 11:** ledger verify OK, 5033 entries (3592 + 360 x 4 + 1, as expected); anchored, head `c00ed30e4e0c...`;
+  commit `d8eca69`, pushed.
+- **Backups** (`$HOME\canary-backups`): `canary-` and `sealed-2026-11-23-before-rq4-bank.db`, and the after-bank
+  copies, SHA-256 equal to `data\canary.db` (`3BEE48E8...2D04`) and `data\sealed.db` (`527BAB76...E4F6`).
+
+**RQ4 limits (state them in the RQ4 write-up):**
+1. **Pool composition:** `pool-3m.json` mixes 10 third-ask bases on old (round 1-2) cells with 8 first-ask bases on
+   round-3 cells. The 10 are the cells where the Scientist found something new on the third ask, a selection made
+   before any run or review (amendment 2 item 7).
+2. **Cells:** the bank draws from grid rounds 1-3 (27 cells; its 18 bases sit on 10 round-1/2 cells and 8 round-3
+   cells), while real runs rotate over the 18 cells of rounds 1-2, so trust measured on the bank includes cells real
+   runs never use (amendment 2 item 8).
+3. **Near-twins:** 0 of 18 `pool-3m.json` bases make the same comparison as a pool-1 or pool-2 base (ceiling
+   comparison key). On the old cells the bases still differ from earlier pools only in a scaler or a hyperparameter
+   (fixed grid; amendment 1 item 1 limit).
 
 ### Row 9, continued (2026-11-22): pool 3 short; new cells by amendment 2 (option d)
 - **Why short:** third ask on the same 18 cells; 32 of 35 replies changed only a scaler; seed 0, temperature 0.2 and the
@@ -469,7 +509,7 @@ one bank cover more often than 90% even when all is well.
 | 6 | Opus, any day, new files only | 4.3 sitting 1: `canary/drift.py` limits and rules, `eval/drift_power.py`, chart state | `mission_4_3_drift.md` steps 1-3 | nothing (the measured re-run needs 2) |
 | 7 | Opus | 4.1 sitting 1: `eval/rq4_power.py`, prevalence, contamination, support, `trust.estimate`, union observations | `mission_4_1_trust.md` steps 1-4, 6 | 3 |
 | 8 | Opus | 4.3 steps 4-5: identity in `canary/llm.py`, cache key, epochs; before the RQ4 lock | `mission_4_3_drift.md` steps 4-5 | 2 |
-| 9 | Opus prepares, student's window runs | RQ4 bank, local: pool 3 (guard on), `rq4-bank-1` (360 runs), the top-ups, tripwire records; about 2 to 3 hours | `mission_4_2_hidden_truth.md` step 1b | 3, 4, 5 |
+| 9 | Opus prepares, student's window runs | **DONE 2026-11-23** (`d8eca69`; `rq4-bank-1` on `pool-3m.json`, ledger 5033). RQ4 bank, local: pool 3 (guard on), `rq4-bank-1` (360 runs), the top-ups, tripwire records; about 2 to 3 hours | `mission_4_2_hidden_truth.md` step 1b | 3, 4, 5 |
 | 10 | Opus | RQ4 code and lock: `eval/rq4.py`, `eval/rq4_lock.py`, `docs/plans/rq4_hidden_truth.md` | steps 1-2 | 7, 9 (8 if in time) |
 | 11 | Student's window | 7 review sessions on the bank and the top-ups (about 65 a day) | step 3 | 10 |
 | 12 | Opus, local, in the review week | Guard sitting 2: oracle, generator, lock, test once | `b09_proposal_guard.md` steps 5-8 | 4 |
@@ -2145,6 +2185,8 @@ and after). Plan: `~\.claude\plans\run-rq1-for-skeptic-b-twinkling-shell.md`. Da
   36.8 s before this work, so the 10 slowest tests are marked `slow` in `pytest.ini` (deselected by default, not deleted).
 
 ## Running or interrupted campaigns
+- **2026-11-23 (row 9):** none running or interrupted; `rq4-bank-1` finished 360/360 (no audit) and its 360 tripwire
+  records are written.
 - **2026-11-21 (row 6, 4.3 sitting 1):** none running or interrupted; no model called; `eval.drift_power` ran once
   (31 s, local) and finished.
 - **2026-11-20 (row 5, part 2):** none running or interrupted; the decisive-share check is read-only.
