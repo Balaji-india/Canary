@@ -224,8 +224,9 @@ Sessions 1 and 7 also run the sentinel (`rescore --sample`, the repeat-pass comm
 `eval/results/rq4/rq4.json` with per-re-split rows; `eval/figures/rq4_estimate_vs_truth.png` (re-split 0 with
 intervals, the spread of the others behind it, one panel per kind); `/evaluate`; `PROGRESS.md`.
 **Done when:** the JSON holds every pass mark as passed or failed and the figure exists.
-Proposed (roadmap second read, 2026-11-16, finding 21): the RQ3 plan is locked before `python -m eval.rq4` runs,
-because RQ3 uses re-splits of this same bank and measure 5 above already shows the gate on them.
+Approved (roadmap decision 11, second read 2026-11-16, approved by the student 2026-11-19; finding 21): the RQ3
+plan is locked before `python -m eval.rq4` runs, because RQ3 uses re-splits of this same bank and measure 5 above
+already shows the gate on them. (Wording fixed by amendment 3 item 10; it said "Proposed".)
 
 **After RQ4:** the same 360 reviewed runs become the first calibration set for real campaigns (Mission 4.1,
 section 4), under the same reviewer snapshot.
@@ -412,3 +413,184 @@ data/calibration/pool-2.json --avoid data/calibration/pool-3.json`; `merge-pools
 --pools data/calibration/pool-3.json data/calibration/pool-3-r3.json --earlier data/calibration/pool.json
 data/calibration/pool-2.json`; if the merge says fewer than 17, the same two commands with `--round 4`,
 `pool-3-r4.json` and all three pool files in `--pools`; then blocks 4 to 11 with `data/calibration/pool-3m.json`.
+
+## 13. Amendment 3 (2026-11-24, Opus, build-order row 10): `rq4-b09`, its length gate, a model change mid-week, the sentinel rule, the week's order and the RQ4 lock
+Written and committed before any row-10 code, before `rq4-b09` exists and before any review of `rq4-bank-1`. The
+student's decisions of 2026-11-24 (row-10 Part A report, decisions 1-12; decision 4 as approved in the follow-up).
+Nothing in sections 1 to 12 changes except where an item says "replaces".
+
+1. **Disclosure and the sealed-read rule (decision 11).** On 2026-11-24 the Part A check loaded
+   `data/sealed_plans/rq4-bank-1.json` in a one-off script and printed only `seed` (1122), `role` (`skeptic_d`),
+   `no_audit` (true) and `length_target` (112 lines, 6155 characters); no slot, run type, class or tier was printed.
+   **Rule from now on:** no new code or script reads `data/sealed_plans/*` or `data/sealed.db`. The exceptions are the
+   existing paths only: `calibrate` (planning, running, its batch functions in `canary/mixer.py`), the existing
+   commands the week needs (`reaudit`, `rescore`, `tripwires record` and `verify`, `ledger verify`), the two existing
+   lock checks, and `canary.trust`. Code added in row 10 to an existing command adds no sealed read. The RQ4 lock
+   hashes those files as bytes and never parses them.
+2. **`rq4-b09`: composition, seed and option (decisions 3 and 7; replaces amendment 1 item 4's seed for this batch).**
+   - Composition: 15 B09 obvious, 15 B09 subtle, 10 B06 subtle; pool `data/calibration/pool-3m.json`; role
+     `skeptic_d`; `--no-audit`; **seed 1123**. Why not 1122: a clone's seeds and its padding are drawn from
+     `random.Random(f"{seed}:{slot}:{attempt}")` and `f"{seed}:{slot}:{attempt}:pad"` with no batch name
+     (`canary/mixer.py:209, 222`), so with the bank's seed slot k of both batches would get the same seeds and padding.
+   - The option lives in `canary/cli.py` (`calibrate --variants ...`; `canary/mixer.py` is not changed, amendment 1
+     item 3). The plan is marked `variants_only`. The human-queue refusal (amendment 1 item 6) still applies.
+     `calibrate`'s labelled post-run length gate is skipped for a `variants_only` plan (with no clean run it fails
+     closed) and says so, pointing to item 3.
+   - **Collision test:** no `rq4-b09` seed list equals any seed list in `data/runs/*/config.yaml`. It reads run files
+     only, never `data/sealed_plans` or `sealed.db`.
+3. **The length gate of `rq4-b09` (decision 4, as approved).** Why not the five-feature gate against the whole bank:
+   `statement_count`, `helper_statements` and `helper_chars` depend on the bug variant by design (a bug's lines take
+   the place of padding lines; decoys copy the batch's variant mix, `canary/saboteur/decoys.py:3-24`). B09 (both
+   tiers), B06 obvious and B03 obvious add no code (`decoys.py:24, 195, 198`), so 30 of `rq4-b09`'s 40 runs add none
+   against 4 of the bank's 20 variants: those features would measure the variant mix, not a run-type cue.
+   - **(a) Built exactly like the bank (tests, before the build).** On fake pools, every slot of the variants-only plan
+     has as candidates all and only the bases `mixer._usable` accepts for its variant, in `plan_batch`'s rotation
+     rule; its padder is `mixer._padder` with the plan's seed and target; it runs through `mixer.execute_slot`
+     unchanged; and `mixer.plan_batch`'s default output stays byte-identical. The real build computes the target from
+     `pool-3m.json` through `padding.batch_target` and refuses unless it is 112 lines and 6155 characters (item 1).
+   - **(b) Line and character gate against the unlabelled bank.** Groups: the 40 `rq4-b09` runs against the 360
+     `rq4-bank-1` runs, labelled only by batch. Membership without the sealed table: the bank is the `ran` entries at
+     ledger seq 3593-4672 (exactly 360, checked 2026-11-24); `rq4-b09` is the `ran` entries after the ledger length
+     printed just before its build (exactly 40). Either count otherwise: refuse. Base: dataset plus treatment model
+     from the run's `config.yaml`, matched to exactly one `pool-3m.json` base (the pair is unique on its 18 bases; no
+     bug changes the dataset or the model type, and a test checks all 20 variants), otherwise refuse. Gating
+     features: `line_count` and `char_count`, with the bank's own rule (`canary/separation.py:157, 164`: the
+     base-level 90% AUC interval contains 0.5), and 0 prompts too large for `skeptic_d`. What it amounts to: padding
+     reached the target on every run and every prompt fits. `statement_count` and `helper_chars` are printed for
+     information only, with the reason above. Order: a dry check on the in-memory plan (scripts as they would be
+     written, the plan not saved), then the build, then the same gate on the real prompts. Printout: aggregate only
+     (AUC values, intervals, counts).
+   - **(c) Size check per bug class, after the reviews.** Inside the single `python -m eval.rq4` run, which refuses
+     until every run of both batches has an audit or two failure records (item 6). Through `canary.trust` it reads
+     run type, class, tier and decoy variant; from the blinded scripts the three size features (helper statements
+     counted from the syntax tree). For B09 obvious, B09 subtle and B06 subtle, base-level AUC intervals of (1) the
+     top-up's canaries against the bank's canaries of the same variant, (2) all canaries of that variant against the
+     clean runs whose decoy is that variant. **It decides nothing:** it cannot drop, re-roll or re-weight a run, nor
+     change a kind's draws or a pass mark. **A reported limit:** the numbers go into `rq4.json` beside kinds C and D,
+     and any interval without 0.5 is stated in the write-up as a size cue for that class.
+   - **If (b) fails.** Dry check fails: stop before any build; nothing is built or written; no new seed, variant mix,
+     pool or rule without a new amendment. Dry check passes but the post-build gate fails: **`rq4-b09` is dropped as
+     a whole**; its 40 runs stay in the ledger, are never deleted or reviewed, and are listed as excluded; kinds C and
+     D use the bank-only fallback of item 4. No new amendment is needed for that case; any other change needs one.
+4. **Which runs each kind draws from (decision 6).** Kinds A and B: the bank only. Kind C: the bank plus `rq4-b09`'s
+   30 B09 canaries. Kind D: the bank plus `rq4-b09`'s 10 B06-subtle canaries. **Kind A at level 0.20** is computed as
+   a comparison for kind C's registered prediction only; it is not a pass mark. **Fallback if `rq4-b09` is dropped
+   (item 3):** kind C uses the bank's B09 canaries only (40% B09 at levels 0.10 and 0.20, section 2); kind D runs at
+   levels 0, 0.10 and 0.30 with 8 calibration canaries per class (section 2b item 2), and B06 is then calibrated by
+   the first campaign block.
+5. **Pass marks (completes step 1).** `eval/rq4_power.py` rebuilds `docs/plans/sims/rq4_bank_sim.py` as tested code
+   through `trust.estimate_from_posteriors`, with the measured union, `skeptic_d` and tripwire rates already read in
+   4.1 sitting 1, and writes `eval/results/rq4/power.json` before the lock: for kinds A to D at their levels, the
+   cover per bank (mean and 5th percentile across simulated banks), mean error, how often the worst-class bound holds
+   and its median upper end; kind A at 0.20; **the cover of the item-4 fallback**; and the miss rates of item 7. By
+   step 1's rule these replace section 5's table wherever they differ; the locked plan copies them from `power.json`
+   (no hand-typed number). Kind D's marks follow section 2b item 1 (5th percentile across banks).
+6. **Analysis rules fixed now (decision 6).** Failed audits follow the ceiling plan (`cloud_ceiling_check.md`
+   section 7 step 3): a run is asked again each time its batch's command runs; when no run is "not asked yet", each
+   batch with runs "failed once" gets its command once more; after that a run with two or more failure records counts
+   against the reviewer: a canary as passed, a clean run as flagged. For the union that substitution is made before
+   the union is formed (the tripwire record is used as recorded). An identity stop is not a failure record (item 8).
+   `eval/rq4.py` refuses until each run has an audit or two failure records. Measure 5 (the gate) is
+   `trust.estimate`'s gate figure at its 90th percentile against tau 0.10, not `canary/gate.py`. **D per round
+   (amendment 2 item 9; when it runs is replaced):** built in row 10, but computed only inside the single
+   `python -m eval.rq4` run, through `canary.trust` (it needs the bank's clean runs, which is the bank's hidden
+   truth); still information only. `eval/rq4.py` also checks through `canary.trust` that each batch's runs equal the
+   ledger-range lists of item 3 (b), and refuses otherwise.
+7. **The sentinel of the RQ4 week (decisions 2 and 6; replaces the sentinel lines of section 6 and step 3).**
+   - The set is unchanged: the 20 `ceiling-ext` runs of the repeat pass (`--sample 20 --seed 1112`), drawn without
+     reading run types; their composition is not read now either. The opening pass is split over two review days, 10
+     and 10 (4.3 amendment 2 item 12 (3)); the closing pass is the last 20 calls of the week. This needs a pass label
+     and a per-call limit on `rescore --sample` (`canary/cli.py`, built in row 10), so opening and closing records are
+     told apart and the 2026-11-12 repeat-pass records are never mixed in.
+   - **Reporting rule for RQ4 (unchanged):** more than 3 of the 20 verdicts differ between the closing and the
+     opening pass: report the estimate split by review day beside the main result.
+   - **Campaign calibration (replaces "at most 3 of the 20" in `mission_4_3_drift.md` section 2.2):** the bank may be
+     epoch 1's calibration set for campaigns only if **at most 5 of the 20 differ** (the rule fires at 6 or more:
+     `drift.limit(20, 1, 20, 0.05)`, baseline 1 change in 20 from the ceiling repeat pass). Decided before any RQ4
+     repeat pass. Chance it fires with nothing changed: 0.040 (Beta-binomial(20, 2, 20)).
+   - **Written limit, the miss rate of the 6-or-more rule.** One-off computation of 2026-11-24 (sticky model: a
+     shared base flip rate drawn from Beta(2, 20); a drift flips a buggy run flagged at the opening with probability
+     equal to the recall drop, and a clean run with the specificity drop; 4.3's assumed recall 0.77 and specificity
+     0.98; 10 buggy runs of 20 expected, since `ceiling-ext` is 40 canaries of 80; range for 8 to 12 buggy in
+     brackets): the plan's drift size, recall 0.77 to 0.60: **missed 0.88** (0.86-0.91); recall to 0.30: 0.48
+     (0.32-0.65); passes everything: 0.06 (0.02-0.20); specificity 0.98 to 0.90: 0.94 (0.93-0.94). One comparison of
+     20 sees only large changes; partial drops are left to the identity check and to 4.3's charts.
+     `eval/rq4_power.py` recomputes these as tested code (item 5); the locked plan uses its values.
+8. **A model change in the middle of the week (decision 1; replaces section 6's "If the provider changes the model
+   mid-way").**
+   - **Reviewer.** A reply whose server model differs from `skeptic_d-e1`'s is refused by the built identity check
+     (kind `identity`, nothing stored, one line in `data/drift/identity.jsonl`) and the pass stops; the run stays
+     unaudited, with no failure record. The student stops the week's reviews and pastes the stop output and that
+     line. After Claude's OK (read-only check), **only the student**, in window 2, runs the open-epoch command built
+     in row 10 (`python -m canary.cli open-epoch --role skeptic_d --server-model "<seen value>" --reason "<text>"`),
+     then `ledger verify`, then resumes `reaudit`. It writes `skeptic_d-e2` through the existing `ledger.open_epoch`
+     (no `ledger.py` change and no new module, as 4.3 amendment 2 item 13 keeps the epoch code), previous epoch e1,
+     the same requested identity, the server model seen in the refused reply (so a cloud epoch's server model still
+     comes from a real reply, 4.3 amendment 2 item 4). It refuses: another role; an empty or missing seen value; a
+     last identity line that is not a model change of this role in its current epoch; requested fields that differ
+     from the current epoch's (that is a declared change, handled by the existing path). It is frozen with the RQ4
+     lock and tested with a fake ledger. Every later change: the same procedure (e3, ...). If the model is withdrawn
+     (requests refused, not an identity stop): stop; a new amendment decides.
+   - **How RQ4 reports it.** The main result uses each run's first audit, whatever its epoch, labelled with every
+     epoch, the time of each change and the runs reviewed in each. The review order is the batch's shuffled order, so
+     which runs fall in which epoch does not depend on run type. Beside it, per epoch: runs reviewed, clean flag rate
+     and per-class recall with Beta intervals, for `skeptic_d` alone and the union. No re-split restricted to one
+     epoch is part of RQ4 (any such analysis is labelled exploratory). Never pooled with arm L. With e2 opened, the
+     closing pass falls outside e1, so item 7's reporting rule and 4.3 amendment 2 item 12 (2)'s row-16 flip rate are
+     not computable: say so; `eval/drift_power.py` then keeps arm L's provisional rates.
+   - **What calibrates epoch-2 campaigns.** Only e2 observations: the bank runs whose first `skeptic_d` audit is in
+     e2 (with their tripwire records), topped up by fresh calibration runs in the first campaign blocks until e2
+     holds the minimum of 4.3 amendment 2 item 13 (12 per supported class, 60 clean); until then the gate says
+     "closed". e1 observations never calibrate e2. e2's own sentinel passes (two, 4.3 section 2.2) are spent at
+     campaign time (row 17) and counted in that budget.
+   - **Scientist.** `qwen2.5-coder:7b` is not re-pulled or updated until the RQ4 results are committed (amendment 1
+     item 2). Rows 12 and 15 start each sitting with `ollama list` and expect ID `dae161e27b0e` (recorded in row 9).
+     A different ID: stop Scientist work and paste; the RQ4 reviews are not affected (cloud reviewer; the bank's runs
+     exist). **Stratum:** the bank's Scientist digest is taken as `dae161e27b0e` (no re-pull since amendment 1 item
+     2), so under 4.3 amendment 2 item 13 (7a (iii)) a real run with another digest is another stratum and needs its
+     own calibration; without this, the tag-only match of the bank's runs would merge them.
+9. **The week: calls and calendar (decision 10; replaces section 6's table and "430 calls").** 360 bank + 40
+   `rq4-b09` + 20 opening + 20 closing sentinel = 440 calls, about 450 with retries (arm L: 143 attempts for 140
+   replies). Groq free tier for `openai/gpt-oss-120b` (checked by the student 2026-11-24): 1,000 requests/day, 8,000
+   tokens/minute, 200,000 tokens/day; the configured budget is 180,000 tokens/day. At arm L's 2593 tokens a call (the
+   bank's largest prompt, 8456 characters, is the size of `ceiling-ext`'s, 8445) that is 60 to 69 calls a day:
+   **7 to 8 review days.** Order, whatever the daily count: opening 10 (day 1), opening 10 (day 2), the bank, then
+   `rq4-b09`, then the closing 20, so the closing pass ends the week. Indicative: day 1 10 + 55 bank; day 2 10 + 55;
+   days 3-5 65 bank each; day 6 55 bank + 10 `rq4-b09`; day 7 30 `rq4-b09` + 20 closing. A stop at the daily limit
+   is not a failed audit; a skipped day moves the end. Each session starts with `python -m eval.rq4_lock --check`.
+10. **The week's other work and the RQ3 lock (decisions 5 and 9).** Rows 12-15 change no frozen file (item 11) on
+    main. Any change to a frozen file, `canary/ledger.py` and any prompt (the Scientist's included) among them, lives
+    in a separate git worktree on its own branch, which never runs against `data\` (its own folder; tests with fakes
+    only) and is merged only **after the RQ4 results are committed** (row 16). New files may land on main (for
+    example `canary/gate.py`). The RQ3 plan is written and locked on main (document and `.sha256` only) before
+    `python -m eval.rq4` runs; if it cannot be locked without a frozen-file change, stop and ask. Wording: the RQ3
+    lock before the RQ4 analysis is **approved** (roadmap decision 11, 2026-11-19), not "proposed" (step 4 fixed
+    here; PLAN steps 30 and 32 likewise).
+11. **The RQ4 lock (decision 8).** `docs/plans/rq4_hidden_truth.md` (seeds, sizes, kinds, levels, pass marks from
+    `power.json`, commands, the rules of this amendment) and its `.sha256`, LF bytes, `-text` in `.gitattributes`;
+    **tag `rq4-hidden-truth-lock`**.
+    - **Frozen code and config:** `canary/llm.py`, `skeptic.py`, `review_tasks.py`, `prompts.py`, `blinding.py`,
+      `ledger.py`, `prereg.py`, `sealed.py`, `config.py`, `mixer.py`, `cli.py`, `trust.py`, `separation.py`,
+      `padding.py`, `tripwires.py`, `tripwire_ledger.py`, `saboteur/classes.py`, `saboteur/impact.py`;
+      `eval/rq4.py`, `eval/rq4_lock.py`, `eval/rq4_power.py`; `config/models.yaml`, `config/bug_classes.yaml`.
+    - **On disk, hashed as bytes, never parsed:** `pool-3m.json`; `data/sealed_plans/rq4-bank-1.json`, its
+      `.length_check.json` and `rq4-b09.json`; the 400 tripwire record files (named by run ID from the ledger
+      ranges); `eval/results/rq4/power.json`; the run-ID lists (`eval/results/rq4/run_ids.json`, from the ledger
+      ranges); the `rq4-b09` gate output; the first N lines of `data/cloud/calls.jsonl` at the lock.
+    - **Prompt manifest** (`eval/results/rq4/lock_manifest.json`): run ID to the SHA-256 of the exact `skeptic_d`
+      system text and prompt, and the wire-schema hash; no run type. Rebuilt from disk at every check.
+    - **The check** compares working copies and **fails closed** on any difference, until the RQ4 results commit; an
+      amendment then switches it to the at-tag check of the other two locked plans. It prints counts only (per batch:
+      first audits, failed once, failed twice, not asked; sentinel records per pass). `python -m eval.rq4 --dry`
+      prints `rq4-bank-1: 360 runs, 0 reviewed`, `rq4-b09: 40 runs, 0 reviewed` (or `40 runs, excluded (amendment 3
+      item 3)`) and `locked: OK`: this replaces step 2's "done when".
+    - Row 10 changes no prompt text (`prompts.py`, `review_tasks.py`, `blinding.py`): the review-text hash, and so
+      `skeptic_d`'s epoch identity, stays as it is, and the ceiling lock's rebuilt manifest keeps matching.
+12. **Build order and tests (decision 12).** One commit per part; new tests fast; `pytest -q` stays under 30 s (25.5
+    s on 2026-11-24), heavy tests marked slow. (B1) `eval/rq4_power.py` bank simulation and `power.json` (item 5).
+    (B2) `canary/cli.py`: `--variants` with seed and target checks, the skipped labelled gate, the unlabelled gate
+    with its dry mode, the collision check, the sentinel pass label and limit, `open-epoch`. (B3) student's window:
+    dry gate, build `rq4-b09`, post-build gate, collision check, `tripwires record --batch rq4-b09 --write`,
+    `tripwires verify`, `ledger verify`, anchor. (B4) `eval/rq4.py` (re-splits, measures, baselines, item 3 (c), D
+    per round, membership and sentinel counts, `--dry`). (B5) `eval/rq4_lock.py` and the manifest. (B6) the locked
+    plan, `.sha256`, `.gitattributes`, the tag after the student's "go"; nothing is pushed without asking.

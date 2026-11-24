@@ -635,3 +635,15 @@ says "replaces". Four points are marked **For the student** and are not decided 
       `tripwires.VERSION` plus the review-time Python and library versions.
     - **Pre-epoch runs in `trust`.** `trust.collect_observations` given an epoch also leaves out runs whose `ran` entry
       has no creation block (counted as `pre_epoch_run`); without an epoch it behaves exactly as before.
+
+## 13. Note (2026-11-24, from `mission_4_2_hidden_truth.md` amendment 3; no design change here)
+- **Section 2.2, the bank as epoch 1's calibration set:** "at most 3 of the 20 verdicts differ" is replaced by "at
+  most 5 differ" (the rule fires at 6 or more, `drift.limit(20, 1, 20, 0.05)`); "more than 3" stays 4.2's reporting
+  rule. Its miss rate is a written limit there (item 7).
+- **A model change of `skeptic_d` during the RQ4 week,** before step 7 exists, is handled by the student-run
+  `python -m canary.cli open-epoch` (4.2 amendment 3 item 8): the new epoch record carries the server model of the
+  refused reply logged in `data/drift/identity.jsonl`, so item 4's rule that a cloud epoch's server model comes from a
+  real reply holds. If it is used, item 12 (2)'s row-16 flip rate is not computable and step 2 keeps arm L's
+  provisional rates.
+- **Strata (item 13, 7a (iii)):** the bank's Scientist digest is taken as `dae161e27b0e`; a real run with another
+  digest is another stratum.
