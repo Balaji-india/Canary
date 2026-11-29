@@ -597,7 +597,9 @@ Nothing in sections 1 to 12 changes except where an item says "replaces".
 
 ## 14. Amendment 3, correction 1 (2026-11-29, Opus, build-order row 10): `rq4-b09` spread through the week (9 : 1 fixed order)
 Written and committed before any row-10 code, before `rq4-b09` exists and before any review of `rq4-bank-1`. The
-student's correction of 2026-11-29, with what the /challenge of it found (items 1, 3, 5 and 6 mark those parts). It
+student's correction of 2026-11-29, with what the /challenge of it found (items 1, 3, 5 and 6 mark those parts). Edited
+in place the same day, still before any code (second commit): the generator order (item 1), the `--batch` refusal
+(item 3), retries inside an ask (item 2) and the ceiling rule for failed audits (item 5), on the student's answers. It
 needs run order only: no sealed plan, `sealed.db` or per-run truth was read to write it. Nothing in sections 1 to 13
 changes except where an item says "replaces".
 
@@ -611,34 +613,47 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
    batch's order is the order of its `ran` entries in the ledger. `mixer.run_batch` runs the sealed plan's slots in
    their shuffled order and each slot writes one `ran` entry (360 and 40, counted by amendment 3 item 3 (b)), so the
    ledger order is the shuffled slot order and is read without the sealed plan.
-   - Bank order: the `ran` entries at ledger seq 3593-4672 in seq order, positions 0 to 359.
+   - Bank order: the `ran` entries at ledger seq 3593-4672 in seq order, positions 0 to 359. Its slots were shuffled by
+     `plan_batch` with seed 1122 (`canary/mixer.py:164, 184, 193-195`).
    - `rq4-b09` order: its 40 `ran` entries after the ledger length printed (and recorded in `PROGRESS.md`) just before
-     its build, in seq order, positions 0 to 39.
-   - **Challenge fix.** Amendment 3 item 3 (a) says the variants-only plan is "built exactly like the bank" but names
-     no slot shuffle. Fixed now: the variants-only plan shuffles its slots with its seeded generator
-     (`random.Random(1123)`, as `plan_batch` does with its seed) before numbering them. A B2 test on a fake pool
-     shows that the same seed gives the same order and that the order is not grouped by variant. Without it, one
-     variant (for example the 10 B06-subtle canaries) could fill the last blocks of item 2.
+     its build, in seq order, positions 0 to 39. Its review order is its build order; there is no separate review
+     shuffle.
+   - **Challenge fix: the variants-only planner's generator.** `plan_batch` plans every variant
+     (`canary/mixer.py:168-173`), so the variants-only planner is new code in `canary/cli.py` (amendment 3 item 2;
+     `canary/mixer.py` is not changed). It uses **one** generator, `random.Random(1123)`, in `plan_batch`'s order of
+     use: the per-variant candidate shuffles in `plan_batch`'s variant order (`sorted(TRANSFORMS)`, so for the three
+     `rq4-b09` cells: B06 subtle (10 slots), B09 obvious (15), B09 subtle (15); each cell's usable bases shuffled once,
+     at its first slot, then rotated per slot as at `canary/mixer.py:178-192`), then the slot shuffle
+     (`canary/mixer.py:193`), then numbering (`:194-195`). The pool is `data/calibration/pool-3m.json`, as in
+     amendment 3 item 2. B2 tests on a fake pool: the same seed gives the same plan; the slot order is not grouped by
+     variant; and the planner gives exactly the slots (candidates, order, numbers) of a hand-run of `plan_batch`'s
+     steps with the same generator on the same three cells. Without the slot shuffle, one variant (for example the 10
+     B06-subtle canaries) could fill the first or last blocks of item 2.
 2. **The interleaved sequence (replaces amendment 3 item 9's order and its indicative calendar).**
    - **Rule.** Block k = 0 to 39 holds the 9 bank runs at bank positions 9k to 9k+8, then the `rq4-b09` run at its
      position k: 400 positions in the fixed ratio 9 : 1 (360 : 40). It is built from the two orders of item 1 only; no
      run type, class, tier or sealed table is read. Any stretch of L consecutive positions holds between floor(L/10)
      and ceil(L/10) `rq4-b09` runs.
-   - **On disk.** `eval/results/rq4/review_order.json`: position, run ID and batch for each of the 400, plus the two
-     ledger ranges it was built from. Written once, after `rq4-b09` is built and anchored, before any review and
-     before the RQ4 lock, which hashes it (item 4). It is never rewritten.
+   - **On disk and in git.** `eval/results/rq4/review_order.json`: position, run ID and batch name for each of the
+     400, plus the two ledger ranges it was built from. **Run IDs and batch names only: no run type, class, tier or
+     decoy** (that every `rq4-b09` run is a canary is known from amendment 3 item 2, not from this file). Written once,
+     after `rq4-b09` is built and anchored, before any review and before the RQ4 lock, and never rewritten. The lock
+     hashes it on disk (item 4), and it is **committed with the RQ4 lock in B6** (with the locked plan and its
+     `.sha256`), `-text` in `.gitattributes` and LF bytes, like `eval/results/ceiling/lock_manifest.json`.
    - **The sentinel stays outside it, unchanged:** the opening pass (10 on day 1, 10 on day 2) and the closing pass
      (the last 20 calls of the week) are not among the 400 positions.
-   - **Order of the week, whatever the daily count.** Day 1: opening 10, then the sequence from its first position. Day 2:
-     opening 10, then the sequence from the first position not yet answered. Later days: the sequence onward. When no
-     position is "not asked yet", the sequence command runs once more for runs "failed once" (item 5). Then the
+   - **Order of the week, whatever the daily count.** Day 1: opening 10, then the sequence from its first position.
+     Day 2: opening 10, then the sequence from its first position again (answered runs are skipped). Later days: the
+     same. When `rq4_lock --check` shows 0 "not asked yet" for both batches, the once-more pass of item 5. Then the
      closing 20, which end the week. A stop at the daily limit or an identity stop ends that session; the next one
-     continues at the first position not yet answered. A skipped day moves the end.
+     continues the same way. A skipped day moves the end.
    - **Indicative calendar** (65 calls a day; positions counted from 1 here, so block k holds positions 10k+1 to
      10k+10; bank and `rq4-b09` runs in brackets): day 1: 10 opening + positions 1-55 (50, 5); day 2: 10 opening +
      56-110 (49, 6); day 3: 111-175 (59, 6); day 4: 176-240 (58, 7); day 5: 241-305 (59, 6); day 6: 306-370 (58, 7);
-     day 7: 371-400 (27, 3) + the closing 20. Still
-     360 + 40 + 20 + 20 = 440 calls, 7 to 8 review days (item 9's call count and Groq limits are unchanged).
+     day 7: 371-400 (27, 3) + the closing 20. Still 360 + 40 + 20 + 20 = 440 calls, 7 to 8 review days (item 9's
+     call count and Groq limits are unchanged). The calendar counts runs asked; retries and rate-limit re-sends inside
+     an ask use the same Groq limits and are handled by the existing daily-limit stop, as in a single pass (amendment
+     3 item 9 already budgets "about 450 with retries" and says a stop at the daily limit is not a failed audit).
    - Step 3's two `reaudit` commands (section 7) are replaced by the sequence command (item 3).
    - **If `rq4-b09` is dropped** (amendment 3 item 3, the post-build gate fails): the sequence is the bank's 360 runs
      in bank order; `review_order.json` says `rq4-b09: excluded (amendment 3 item 3)`; the calendar has 40 fewer calls.
@@ -648,30 +663,70 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
    - It walks the sequence from its first position. Each stretch of one batch (9 bank runs, then 1 `rq4-b09` run) gets one
      `mixer.reaudit` call with `run_ids` = that stretch's runs. Within one batch, `skeptic._waiting` serves runs in
      ledger order, which is that batch's own order (item 1), so the calls follow the sequence. Runs the role already
-     answered are skipped, as today. `canary/mixer.py` and `canary/skeptic.py` are not changed.
+     answered are skipped, as today. `canary/mixer.py` and `canary/skeptic.py` are not changed. Each such call sends
+     Groq requests only for the runs it asks: a cloud role's model list, epoch lookup and unload make no request, and
+     each ask's retries and rate-limit re-sends belong to that run (`canary/llm.py:439-444, 727-744, 886-910, 543-562`;
+     `canary/skeptic.py:99-101`).
    - It stops the walk at any stop kind (daily limit, identity, access, config), as one pass does. The count of server
      failures in a row carries across calls, so the walk stops at 3 in a row, as one pass would.
    - It adds no sealed read (amendment 3 item 1). Membership comes from `review_order.json`, checked against the
      ledger (the two ranges hold exactly those `ran` entries in that order) and against the 9 : 1 rule rebuilt from
      them. It refuses on any difference and on a batch in `NEVER_LLM_REVIEWED`.
-   - **Challenge fix:** `reaudit --batch rq4-bank-1` and `--batch rq4-b09` are refused while `review_order.json`
-     exists (pointing to `--order`), so a plain per-batch command cannot break the order.
-   - It prints and logs counts only: positions answered, failed once, failed twice, not asked, next position.
+   - **`reaudit --batch rq4-bank-1` and `reaudit --batch rq4-b09` are refused always** (whether or not
+     `review_order.json` exists), pointing to `--order`, so a plain per-batch command can never break the order.
+   - It prints and logs counts only, with the ceiling lock's labels: answered, failed once (one failure record, no
+     reply), failed twice (two or more failure records, no reply), not asked, next position.
    - The writer is `python -m canary.cli review-order --write` (B2). It reads only the ledger ranges and refuses if
      a count differs from 360 and 40 or the file exists. With `rq4-b09` dropped, it writes the bank-only sequence.
    - Tests (fake ledger and client; fast): the calls follow the sequence even when the ledger order across batches
      differs from it; after a daily-limit stop in mid-block, the next command continues at the next unanswered
-     position; a "failed once" run is asked again at its position on the next command; server failures across a
-     stretch boundary stop at 3 in a row; the refusals above; a spy shows no sealed read; the writer matches a
-     hand-built sequence (18 + 2 runs), refuses wrong counts and never rewrites; the bank-only case.
+     position; a run with one failure record, and a run with two, are both asked again by the next command (item 5);
+     server failures across a stretch boundary stop at 3 in a row; the `--batch` refusal for both batches, with and
+     without `review_order.json`; the other refusals above; a spy shows no sealed read; the once-more pass of item 5
+     (only batches with a "failed once" run; asks each of their runs without a reply once; continues after a
+     daily-limit stop without asking a run twice; then asks nothing); the writer matches a hand-built sequence (18 + 2 runs), refuses wrong counts and never rewrites; the
+     bank-only case.
 4. **The RQ4 lock (adds to amendment 3 item 11).** The on-disk list, hashed as bytes, never parsed, gains
    `eval/results/rq4/review_order.json`. `python -m eval.rq4_lock --check` also rebuilds the file's bytes from the
    ledger ranges with the writer's code and fails closed if they differ (B5).
-5. **Failed audits for these two batches (challenge fix: replaces "its batch's command" in amendment 3 item 6).** A
-   run is asked again each time the sequence command reaches it. When no position is "not asked yet" and some run
-   is "failed once", the sequence command runs once more, before the closing pass. After that, a run with two or more
-   failure records counts against the reviewer as item 6 says. The closing 20 therefore still end the week (item 7
-   unchanged).
+5. **Failed audits: the ceiling rule exactly, as amendment 3 item 6 adopted it (replaces "its batch's command" there
+   by "the sequence command"; nothing else changes).**
+   - **The rule, quoted.** `docs/plans/cloud_ceiling_check.md:160-165`: "a run with a failure record and no reply is
+     asked again each time its batch's command runs. When step 0 shows 0 "not asked yet" for the arm, each batch that
+     still has runs "failed once" gets its command exactly once more. After that nothing is asked again: runs still
+     without a reply have two or more failure records and count against the reviewer. A reply always replaces earlier
+     failures, and the first stored reply stands." Also `:140`: "a run with two or more failure records and no stored
+     reply counts against the reviewer (a canary as passed, a clean run as flagged)". Adopted by amendment 3 item 6
+     (`docs/plans/mission_4_2_hidden_truth.md:488-492`).
+   - **The walk.** Every run without a reply is asked again each time the sequence command runs, whatever its number
+     of failure records (as `skeptic._waiting` does today: `canary/skeptic.py:130, 152`). No run is skipped for its
+     failure count before the once-more pass.
+   - **The once-more pass.** When `rq4_lock --check` shows 0 "not asked yet" for both batches (step 0 of the rule)
+     and some run is "failed once", the sequence command runs exactly once more, as
+     `reaudit --order ... --once-more` (refused while any position is "not asked yet"). Per batch, as the rule says:
+     only a batch that still has a "failed once" run takes part, and in it each run then without a reply is asked
+     once, in sequence order. Its list (run
+     ID and failure count at its start) is written once to `eval/results/rq4/once_more.json` (run IDs only, no run
+     type) at its first call; if a daily-limit, identity or 3-in-a-row stop ends it, the next `--once-more` asks only
+     the listed runs whose failure count and reply are unchanged, so no run is asked twice in it and a stop is not an
+     ask (amendment 3 item 6: an identity stop is not a failure record). Once every listed run has a reply or one more
+     failure record, `--once-more` and the walk refuse to ask anything ("nothing is asked again"); the closing 20
+     follow and still end the week (item 7 unchanged).
+   - **"Failed twice".** A run with two or more failure records and no reply counts against the reviewer as amendment
+     3 item 6 says, once nothing is asked again; before that it is still asked by the next command. The printout keeps
+     the ceiling labels (item 3). `eval/rq4.py` refuses until each run has an audit or two or more failure records
+     (amendment 3 item 6), and also until `once_more.json` shows its pass complete, if it exists.
+   - **How it stays bounded (no new rule).** In one command run a run is asked at most once: it is in one stretch,
+     each stretch is one `mixer.reaudit` call, and that call asks each waiting run once (`canary/skeptic.py:219-231,
+     245-264`). So a run is asked at most once per command run before the once-more pass, plus at most once in it;
+     each ask is at most 3 attempts (`config/models.yaml:80`; `canary/llm.py:886-890`), each at most 2 requests (a
+     short 429 waited out, `canary/llm.py:543-562`). Command runs are the week's review sessions (one per session,
+     another only after a stop the same day), and the week ends when no position is "not asked yet" and the once-more
+     pass is done. **Said plainly:** the rule bounds asks per run by passes, not the number of passes; a long outage
+     or many runs that keep failing would lengthen the week (each session re-asks the earlier failed runs first),
+     which item 9 already treats as moving the end; a withdrawn model is amendment 3 item 8's stop. As the ceiling
+     plan says (`cloud_ceiling_check.md:164-165`), an early-failing run can be asked more often than a late one; the
+     order of asking is fixed by item 2 without run type, across both batches, so this cannot favour a type.
 6. **Item 8, how RQ4 reports it (replaces its sentence "The review order is the batch's shuffled order, so which
    runs fall in which epoch does not depend on run type").** The review order is the fixed sequence of item 2: each
    batch in its own shuffled order, the two batches interleaved 9 : 1, all built before any review from run order
@@ -681,9 +736,11 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
    also given per batch. Item 7's split by review day now has both batches in the same share each day.
    - **Limit, stated (challenge).** A run whose first audit comes from a retry (it "failed once") is answered later
      than its position, and whether a run fails may depend on the run. `eval/rq4.py` reports, per epoch and per batch,
-     how many first audits came from a retry and how many fell out of sequence order (counts only). It decides
-     nothing.
+     how many first audits came from a retry (and from the once-more pass) and how many fell out of sequence order
+     (counts only). It decides nothing.
 7. **Checked against amendment 3, amendments 1 and 2 and the row-8 epoch rules; unchanged.**
+   - Amendment 3 item 6: the ceiling rule (item 5 changes only which command it names); the union substitution and
+     "an identity stop is not a failure record".
    - Amendment 3 item 7: the sentinel set, the 10 + 10 opening split and the closing pass as the last 20 calls (after
      item 5's once-more pass).
    - Item 4: the kinds, their draws and the bank-only fallback (the fallback changes only the sequence, item 2).
@@ -696,9 +753,10 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
      item 12 (2) and 7a (ii), both sentinel counts are pass against pass, outside the sequence.
    - Amendments 1 and 2 set nothing about review order.
 8. **Build order (adds to amendment 3 item 12).**
-   - (B2): the variants-only slot shuffle and its test (item 1); `review-order --write`; the `reaudit --order` walk
-     and the `--batch` refusal for the two batches, with item 3's tests.
+   - (B2): the variants-only planner with its one generator and its tests (item 1); `review-order --write`; the
+     `reaudit --order` walk with `--once-more`, and the `--batch` refusal for the two batches, with item 3's tests.
    - (B3), after the anchor: `review-order --write`, then `ledger verify`.
-   - (B4): `eval/rq4.py` adds item 6's retry and out-of-order counts.
+   - (B4): `eval/rq4.py` adds item 6's retry, once-more and out-of-order counts and item 5's `once_more.json` check.
    - (B5): `review_order.json` in the lock and its rebuilt-bytes check.
+   - (B6): `review_order.json` committed with the locked plan, its `.sha256` and its `.gitattributes` line.
    - `pytest -q` stays under 30 s.
