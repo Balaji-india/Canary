@@ -15,18 +15,24 @@ This is design only: no threshold is chosen on these numbers and nothing is lock
 In a simulated campaign the "true" recall of a class is the posterior mean of its measured counts, Beta(1 + s, 1 + f).
 
 Run: python -m eval.rq4_power [--reps 1000] [--draws 1000]   (writes eval/results/rq4_power/design_rerun.json)
+
+Mission 4.2 B1 adds `python -m eval.rq4_power bank` (the RQ4 bank simulation, eval/results/rq4/power.json; see the
+section "Mission 4.2 B1" below). Unlike the design re-run above, it opens no ledger and no sealed table.
 """
 from __future__ import annotations
 
 import argparse
 import dataclasses
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
+from scipy import integrate, stats
 
-from canary import ledger, sealed, tripwire_ledger, trust
+from canary import drift, ledger, sealed, tripwire_ledger, trust
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "eval" / "results"
@@ -368,7 +374,574 @@ def run(reps: int, draws: int, out: Path = OUT_PATH, rq4: bool = True) -> dict:
     return result
 
 
+# ---- Mission 4.2 B1: the bank simulation (4.2 amendment 3 item 5; correction 2 = plan section 15) ---------------
+#
+# Why: the RQ4 pass marks must say what a CORRECT estimator shows on re-splits of one bank of exactly the real bank's
+# size, because re-splits of one bank are not independent campaigns (plan section 4). This rebuilds the design
+# simulation docs/plans/sims/rq4_bank_sim.py as tested code through `trust.estimate_from_posteriors` (the estimator
+# eval/rq4.py will use), with the rates measured before any RQ4 review, and writes eval/results/rq4/power.json.
+#
+# It opens NO ledger and NO sealed table (amendment 3 item 1): its only inputs are fixed plan values, the base COUNT of
+# pool-3m.json, and three result files already analysed in 4.1 sitting 1. Every simulated run is synthetic.
+#   python -m eval.rq4_power bank [--workers N]
+
+PLAN = "docs/plans/mission_4_2_hidden_truth.md"
+SIM = "docs/plans/sims/rq4_bank_sim.py"
+POWER_PATH = RESULTS / "rq4" / "power.json"
+POOL_3M = ROOT / "data" / "calibration" / "pool-3m.json"
+BANK_SEED, BANK_DRAWS, BANK_BANKS, BANK_SPLITS = 1124, 5000, 200, 100  # correction 2 items 1-2; plan :126, :145
+PER_VARIANT, BANK_CLEAN, N_BASES = 10, 160, 18                          # plan :23-24; pool-3m.json (checked)
+CAL_CLEAN = 60                                                           # plan :29; correction 2 items 3, 5
+COVER_CAP, MEAN_ERROR_MARK, GATE_MARK, BOUND_MARK_C = 0.97, 0.05, 0.10, 0.95  # plan :131-133, :160-161
+BANK_REVIEWERS = ("union", "skeptic_d", "tripwire_v1")                  # plan :71, amendment 3 item 5
+HIDDEN, GUARDED = "hidden_truth", "real_guard_tested"                    # plan :71-72, :77
+TOP_UP_B09 = (("B09", "obvious", 15), ("B09", "subtle", 15))             # amendment 3 item 2, plan :431
+TOP_UP_B06 = (("B06", "subtle", 10),)
+
+# The sentinel of the RQ4 week (amendment 3 item 7; correction 2 item 7). Written figures of 2026-11-24 kept beside.
+SENTINEL = {"runs": 20, "buggy": 10, "buggy_brackets": (8, 12), "recall": 0.77, "specificity": 0.98,
+            "base_flip_beta": (2, 20), "campaign_fires_at": 6, "report_fires_above": 3}
+SENTINEL_DRIFTS = (  # name, recall after, specificity after, written miss (2026-11-24), written brackets
+    ("recall 0.77 to 0.60 (the plan's drift size)", 0.60, 0.98, 0.88, (0.86, 0.91)),
+    ("recall 0.77 to 0.30", 0.30, 0.98, 0.48, (0.32, 0.65)),
+    ("passes everything (recall 0.77 to 0)", 0.0, 0.98, 0.06, (0.02, 0.20)),
+    ("specificity 0.98 to 0.90", 0.77, 0.90, 0.94, (0.93, 0.94)),
+)
+
+BANK_INPUTS = [  # (input, value, the plan line that fixes it)
+    ("seed", BANK_SEED, f"{PLAN}:775 (correction 2 item 1)"),
+    ("posterior draws per estimate", BANK_DRAWS, f"{PLAN}:781 (correction 2 item 2); mission_4_1_trust.md:64"),
+    ("simulated banks per cell", BANK_BANKS, f"{PLAN}:126, :145; {SIM}:18"),
+    ("re-splits per bank", BANK_SPLITS, f"{PLAN}:145; {SIM}:18"),
+    ("estimator", "trust.estimate_from_posteriors", f"{PLAN}:481-482 (amendment 3 item 5)"),
+    ("bank", "200 canaries (20 per class, 10 per variant) and 160 clean runs", f"{PLAN}:23-24"),
+    ("rq4-b09 top-up", "15 B09 obvious, 15 B09 subtle, 10 B06 subtle", f"{PLAN}:431-432"),
+    ("levels", [0.0, 0.1, 0.3, 0.5], f"{PLAN}:32"),
+    ("kind A", "100 audited, even over 10 classes, 12 calibration canaries per class, 60 clean; bank only; "
+     "level 0.20 a comparison for kind C only", f"{PLAN}:28-30, :60, :475-477"),
+    ("kind B", "60 audited, 8 calibration canaries per class, 60 clean, A's levels, base-disjoint halves of the "
+     "18 bases (even rotation), leftovers to any of the 10 classes; bank only",
+     f"{PLAN}:61, :243-245, :786-806 (correction 2 item 3)"),
+    ("kind C", "B09 share 0.5 at 0.10 and 0.30 with the 30 top-up B09 canaries; fallback 0.4 at 0.10 and 0.20 "
+     "from the bank's B09 only; leftovers to classes other than B09", f"{PLAN}:62, :64-67, :475-478; {SIM}:52"),
+    ("kind D", "even over the 17 variants of real_guard_tested, no leak term; with the 10 top-up B06-subtle "
+     "canaries 12 calibration per class at 0, 0.10, 0.30, 0.50; fallback 8 per class at 0, 0.10, 0.30; "
+     "leftovers per variant", f"{PLAN}:77-83, :86-89, :476-480, :822-828 (correction 2 item 5)"),
+    ("supports", "kinds A-C all 20 variants; kind D real_guard_tested (17)", f"{PLAN}:71-72, :77, :818-821"),
+    ("rates", "measured counts already read in 4.1 sitting 1; true class recall = posterior mean "
+     "Beta(1 + caught, 1 + missed)", f"{PLAN}:482, :807-821 (correction 2 item 4); mission_4_1_trust.md:193"),
+    ("tau and gate figure", "tau 0.10; trust's gate figure at its 90th percentile; no leak",
+     f"{PLAN}:493-494"),
+    ("pass marks", "cover: min(0.97, 5th percentile across banks) for kinds A, B, D; mean error within 0.05; "
+     "kind C relational (pooled cover below kind A's; bound holds in >= 95%); gate wrongly open in <= 10%",
+     f"{PLAN}:126-133, :160-161, :829-831 (correction 2 item 6)"),
+    ("sentinel", "20 ceiling-ext repeat-pass runs; campaign rule fires at >= 6 of 20 (drift.limit(20, 1, 20, "
+     "0.05)); RQ4 report rule > 3 of 20; miss model exact (relative drop, 'or', Beta(2, 20))",
+     f"{PLAN}:499-515, :832-852 (correction 2 item 7)"),
+]
+
+
+def bank_cells() -> list[dict]:
+    """Every (kind, scenario, level, reviewer) cell, in the fixed order the seeds are spawned in."""
+    cells = []
+
+    def add(kind, scenario, levels, audited, cal, support, unit="class", b09_share=None, extra=(), leftover="none",
+            base_split=False, comparison=()):
+        for level in levels:
+            for reviewer in BANK_REVIEWERS:
+                cells.append({"kind": kind, "scenario": scenario, "level": level, "reviewer": reviewer,
+                              "audited": audited, "cal_per_class": cal, "cal_clean": CAL_CLEAN, "support": support,
+                              "unit": unit, "b09_share": b09_share, "extra": [list(e) for e in extra],
+                              "leftover": leftover, "base_split": base_split,
+                              "comparison_only": level in comparison})
+
+    add("A", "bank", (0.0, 0.1, 0.2, 0.3, 0.5), 100, 12, HIDDEN, comparison=(0.2,))  # A never has leftovers
+    add("B", "bank", (0.0, 0.1, 0.3, 0.5), 60, 8, HIDDEN, leftover="all", base_split=True)
+    add("C", "top_up", (0.1, 0.3), 100, 12, HIDDEN, b09_share=0.5, extra=TOP_UP_B09, leftover="not_B09")
+    add("C", "fallback", (0.1, 0.2), 100, 12, HIDDEN, b09_share=0.4, leftover="not_B09")
+    add("D", "top_up", (0.0, 0.1, 0.3, 0.5), 100, 12, GUARDED, unit="variant", extra=TOP_UP_B06, leftover="all")
+    add("D", "fallback", (0.0, 0.1, 0.3), 100, 8, GUARDED, unit="variant", leftover="all")
+    return cells
+
+
+# ---- Rates: from result files already analysed in 4.1 sitting 1 (no ledger, no sealed table) ---------------------
+
+def se_mix_of(counts: dict[str, tuple[int, int]]) -> float:
+    """4.1 sitting 1's own arithmetic for a matched mix: posterior means in class order, uniform mix, se @ mix."""
+    se = np.asarray([(1 + c) / (2 + n) for _, (c, n) in sorted(counts.items())], float)
+    mix = np.asarray([1.0] * len(se), float)
+    mix = mix / np.sum(mix)
+    return float(se @ mix)
+
+
+def derive_b06(real_counts: dict[str, tuple[int, int]], n_obvious: int, stored: float) -> dict:
+    """Correction 2 item 4: the union's B06-obvious count x of `n_obvious` runs, found as the ONLY x whose 20-variant
+    se_mix equals the stored float exactly. Refuses (ValueError) if no x or more than one x fits."""
+    caught, n = real_counts["B06"]
+    candidates = []
+    for x in range(n_obvious + 1):
+        counts = {**real_counts, "B06": (caught + x, n + n_obvious)}
+        value = se_mix_of(counts)
+        candidates.append({"b06_obvious_caught": x, "of": n_obvious, "se_mix": value, "equals_stored": value == stored})
+    fits = [c for c in candidates if c["equals_stored"]]
+    if len(fits) != 1:
+        raise ValueError(f"B06 derivation: {len(fits)} counts reproduce the stored se_mix {stored!r}; refusing")
+    x = fits[0]["b06_obvious_caught"]
+    return {"stored_se_mix": stored, "candidates": candidates, "b06_obvious": [x, n_obvious],
+            "b06_class": [caught + x, n + n_obvious], "unique": True}
+
+
+def _stored_se_mix(rerun: dict, reviewer: str) -> float:
+    values = {r["se_mix"] for r in rerun["rq4"] if r["reviewer"] == reviewer and r["mix"] == "matched"}
+    if len(values) != 1:
+        raise ValueError(f"{reviewer}: expected one stored matched se_mix, found {sorted(values)}")
+    return values.pop()
+
+
+def bank_rates(rerun: dict, breakdown: dict, test: dict) -> dict:
+    """Per reviewer: class counts and true rates on both supports, the specificity, and every parity check.
+
+    20-variant support (kinds A-C): skeptic_d from the locked arm L per-variant breakdown; tripwires from the locked
+    test's per-class any_flag; the union from design_rerun.json's real_guard_untested counts plus the derived B06
+    obvious count. 17-variant support (kind D): design_rerun.json's real_guard_tested counts. Raises on any mismatch.
+    """
+    checks = []
+
+    def check(label, ours, theirs):
+        if ours != theirs:
+            raise ValueError(f"parity failed for {label}: ours {ours}, file {theirs}")
+        checks.append(f"{label}: {ours} (matches)")
+
+    measured = [r for r in rerun["rates"] if r["status"] == "measured"]
+
+    def counts(reviewer, support):
+        return {r["class"]: (r["caught"], r["n"]) for r in measured
+                if r["reviewer"] == reviewer and r["support"] == support and r["class"] != "specificity"}
+
+    def clean(reviewer):
+        row, = [r for r in measured if r["reviewer"] == reviewer and r["class"] == "specificity"]
+        return row["caught"], row["n"]
+
+    hidden: dict[str, dict] = {}
+    # skeptic_d: the locked arm L breakdown per variant.
+    per_variant = {tuple(k.split()): (v["hits"], v["of"]) for k, v in breakdown["recall"]["by_class_and_tier"].items()}
+    sd: dict[str, tuple[int, int]] = {}
+    for (bug, _), (c, n) in sorted(per_variant.items()):
+        a, b = sd.get(bug, (0, 0))
+        sd[bug] = (a + c, b + n)
+    without_obvious = {**sd, "B06": per_variant[("B06", "subtle")]}
+    check("skeptic_d 20-variant counts less B06 obvious = design_rerun real_guard_untested", without_obvious,
+          counts("skeptic_d", "real_guard_untested"))
+    check("skeptic_d 20-variant se_mix = stored skeptic_d_hidden_truth", se_mix_of(sd),
+          _stored_se_mix(rerun, "skeptic_d_hidden_truth"))
+    hidden["skeptic_d"] = sd
+    # tripwire_v1: the locked test's per-class any_flag (B06 obvious through rule L1).
+    tw = {b: (v["any_flag"]["successes"], v["any_flag"]["n"]) for b, v in sorted(test["per_class"].items())}
+    b06_sub = test["per_class"]["B06"]["headline_fired"]
+    check("tripwire_v1 20-variant counts less B06 obvious = design_rerun real_guard_untested",
+          {**tw, "B06": (b06_sub["successes"], b06_sub["n"])}, counts("tripwire_v1", "real_guard_untested"))
+    check("tripwire_v1 specificity = locked test headline", clean("tripwire_v1"),
+          (test["headline"]["specificity"]["successes"], test["headline"]["specificity"]["n"]))
+    hidden["tripwire_v1"] = tw
+    # union: design_rerun's real-support counts plus the derived B06 obvious count.
+    union_real = counts("union", "real_guard_untested")
+    b06 = derive_b06(union_real, per_variant[("B06", "obvious")][1], _stored_se_mix(rerun, "union_hidden_truth"))
+    hidden["union"] = {**union_real, "B06": tuple(b06["b06_class"])}
+    checks.append(f"union B06 on 20 variants: {b06['b06_class'][0]} of {b06['b06_class'][1]} (unique fit)")
+
+    rates: dict[str, dict] = {}
+    for name in BANK_REVIEWERS:
+        guarded = counts(name, GUARDED)
+        passed, n = clean(name)
+        sp = (1 + passed) / (2 + n)
+        spec = rerun["reviewers"][f"{name}_B09_out"]
+        check(f"{name} real_guard_tested rates = design_rerun reviewer {name}_B09_out",
+              [(1 + c) / (2 + k) for _, (c, k) in sorted(guarded.items())], spec["se"])
+        check(f"{name} specificity = design_rerun reviewer {name}_B09_out", sp, spec["sp"])
+        rates[name] = {"specificity_counts": [passed, n], "specificity": sp,
+                       HIDDEN: {b: {"caught": c, "n": k, "rate": (1 + c) / (2 + k)}
+                                for b, (c, k) in sorted(hidden[name].items())},
+                       GUARDED: {b: {"caught": c, "n": k, "rate": (1 + c) / (2 + k)}
+                                 for b, (c, k) in sorted(guarded.items())}}
+    return {"rates": rates, "checks": checks, "b06": b06}
+
+
+def load_bank_rates() -> dict:
+    return bank_rates(_load(OUT_PATH), _load(ARM_L_BREAKDOWN), _load(TRIPWIRE_TEST))
+
+
+def pool_base_count() -> int:
+    """Only the number of bases of pool-3m.json is read (correction 2 item 3)."""
+    found = len(_load(POOL_3M)["bases"])
+    if found != N_BASES:
+        raise ValueError(f"pool-3m.json has {found} bases, the plan says {N_BASES}")
+    return found
+
+
+# ---- One simulated bank and its re-splits --------------------------------------------------------------------------
+
+def bank_layout(cell: dict, class_rates: dict[str, float]) -> dict:
+    """The simulated bank of one cell: every canary's variant, class, true rate and base, and the clean runs' bases.
+
+    Canaries are listed class-major over the support's variants (all_variants order), 10 per variant plus the cell's
+    top-up. Kind B's layout (correction 2 item 3): run i (canaries first, then the 160 clean runs) sits on base
+    i mod 18, an even rotation. The other kinds do not use bases.
+    """
+    variants = trust.support_variants(cell["support"])
+    extra = {(b, t): k for b, t, k in cell["extra"]}
+    unknown = set(extra) - set(variants)
+    if unknown:
+        raise ValueError(f"top-up variants outside the support: {sorted(unknown)}")
+    classes = sorted({b for b, _ in variants})
+    var_of, cls_of = [], []
+    for vi, (bug, tier) in enumerate(variants):
+        size = PER_VARIANT + extra.get((bug, tier), 0)
+        var_of += [vi] * size
+        cls_of += [classes.index(bug)] * size
+    var_of, cls_of = np.asarray(var_of), np.asarray(cls_of)
+    n = len(var_of)
+    if cell["unit"] == "class":
+        units = [np.nonzero(cls_of == c)[0] for c in range(len(classes))]
+        unit_names = classes
+    else:
+        units = [np.nonzero(var_of == v)[0] for v in range(len(variants))]
+        unit_names = [f"{b} {t}" for b, t in variants]
+    return {"variants": variants, "classes": classes, "var_of": var_of, "cls_of": cls_of,
+            "rate": np.asarray([class_rates[classes[c]] for c in cls_of], float),
+            "class_members": [np.nonzero(cls_of == c)[0] for c in range(len(classes))],
+            "units": units, "unit_names": unit_names,
+            "can_base": np.arange(n) % N_BASES, "clean_base": (n + np.arange(BANK_CLEAN)) % N_BASES}
+
+
+def take_counts(rng: np.random.Generator, n_bug: int, unit_names: list[str], b09_share: float | None,
+                leftover: str) -> np.ndarray:
+    """Audited canaries per unit (class or variant): rq4_bank_sim.py:42-55's rule.
+
+    Even: floor(n_bug / k) each. With a B09 share: round(n_bug * share) to B09, the rest evenly over the others.
+    Leftovers go one each to units drawn at random without replacement: among all units ("all", kinds B and D),
+    among units other than B09 ("not_B09", kind C, rq4_bank_sim.py:52), or never ("none", kind A: refuses).
+    """
+    k = len(unit_names)
+    if b09_share is None:
+        take = np.full(k, n_bug // k)
+    else:
+        b09 = unit_names.index("B09")
+        n_b09 = round(n_bug * b09_share)
+        take = np.full(k, (n_bug - n_b09) // (k - 1))
+        take[b09] = n_b09
+    spare = n_bug - int(take.sum())
+    if spare:
+        if leftover == "all":
+            eligible = list(range(k))
+        elif leftover == "not_B09":
+            eligible = [u for u, name in enumerate(unit_names) if not name.startswith("B09")]
+        else:
+            raise ValueError(f"{spare} leftover canaries but this kind has no leftover rule")
+        take[rng.choice(eligible, spare, replace=False)] += 1
+    return take
+
+
+def resplit(rng: np.random.Generator, cell: dict, layout: dict) -> dict | None:
+    """One re-split: indices of the audited canaries and clean runs, and the calibration canaries per class and clean
+    runs, all disjoint. Kind B draws the audited set from 9 random bases of 18 and calibration from the other 9.
+    Returns None (a skipped re-split, trap 5) if a set cannot be filled."""
+    n_bug = round(cell["audited"] * cell["level"])
+    take = take_counts(rng, n_bug, layout["unit_names"], cell["b09_share"], cell["leftover"])
+    n_can = len(layout["var_of"])
+    if cell["base_split"]:
+        side = np.zeros(N_BASES, bool)
+        side[rng.choice(N_BASES, N_BASES // 2, replace=False)] = True
+        can_aud, clean_aud = side[layout["can_base"]], side[layout["clean_base"]]
+    else:
+        can_aud, clean_aud = np.ones(n_can, bool), np.ones(BANK_CLEAN, bool)
+    used = np.zeros(n_can, bool)
+    audited = []
+    for u, members in enumerate(layout["units"]):
+        pool = members[can_aud[members]]
+        if len(pool) < take[u]:
+            return None
+        pick = rng.permutation(pool)[:take[u]]
+        used[pick] = True
+        audited.append(pick)
+    calibration = []
+    for members in layout["class_members"]:
+        pool = members[~used[members]]
+        if cell["base_split"]:
+            pool = pool[~can_aud[pool]]
+        if len(pool) < cell["cal_per_class"]:
+            return None
+        calibration.append(rng.permutation(pool)[:cell["cal_per_class"]])
+    n_clean = cell["audited"] - n_bug
+    if cell["base_split"]:
+        aud_pool, cal_pool = np.nonzero(clean_aud)[0], np.nonzero(~clean_aud)[0]
+        if len(aud_pool) < n_clean or len(cal_pool) < cell["cal_clean"]:
+            return None
+        aud_clean = rng.permutation(aud_pool)[:n_clean]
+        cal_clean = rng.permutation(cal_pool)[:cell["cal_clean"]]
+    else:
+        if n_clean + cell["cal_clean"] > BANK_CLEAN:
+            return None
+        order = rng.permutation(BANK_CLEAN)
+        aud_clean, cal_clean = order[:n_clean], order[n_clean:n_clean + cell["cal_clean"]]
+    return {"n_bug": n_bug, "take": take, "audited_canaries": np.concatenate(audited).astype(int),
+            "calibration_canaries": calibration, "audited_clean": aud_clean, "calibration_clean": cal_clean}
+
+
+def _p05(values) -> float:
+    return float(np.percentile(np.asarray(values, float), 5))
+
+
+def run_cell(cell: dict, class_rates: dict[str, float], sp: float, seed, banks: int, splits: int,
+             draws: int) -> dict:
+    """All banks and re-splits of one cell. Each bank: every canary flagged with its class's true rate, every clean
+    run with 1 - Sp. Each re-split: the estimator gets the calibration set's counts and the audited set's FLAGS only;
+    code then compares its answer with the audited set's true share (the level)."""
+    rng = np.random.default_rng(seed)
+    layout = bank_layout(cell, class_rates)
+    truth = round(cell["audited"] * cell["level"]) / cell["audited"]
+    cover, holds, skipped = [], [], 0
+    errors, uppers, gate_open, gate_wrong, cont_true, cont_when_open, cont_pooled, cont_worst = ([] for _ in range(8))
+    for _ in range(banks):
+        flag_can = rng.random(len(layout["var_of"])) < layout["rate"]
+        flag_clean = rng.random(BANK_CLEAN) < 1 - sp
+        c_cover = c_holds = done = 0
+        for _ in range(splits):
+            sel = resplit(rng, cell, layout)
+            if sel is None:
+                skipped += 1
+                continue
+            done += 1
+            bug_flags = int(flag_can[sel["audited_canaries"]].sum())
+            clean_flags = int(flag_clean[sel["audited_clean"]].sum())
+            flags = bug_flags + clean_flags
+            per_class = {name: trust.Posterior(int(flag_can[idx].sum()), len(idx) - int(flag_can[idx].sum()))
+                         for name, idx in zip(layout["classes"], sel["calibration_canaries"])}
+            passed = int((~flag_clean[sel["calibration_clean"]]).sum())
+            found = trust.estimate_from_posteriors(per_class, trust.Posterior(passed, cell["cal_clean"] - passed),
+                                                   trust.Posterior(flags, cell["audited"] - flags), None, draws, rng)
+            low, high = found["pooled"]["prevalence"]["interval"]
+            upper = found["worst"]["prevalence"]["interval"][1]
+            c_cover += low <= truth <= high
+            c_holds += truth <= upper
+            errors.append(found["pooled"]["prevalence"]["median"] - truth)
+            uppers.append(upper)
+            buggy_passed = sel["n_bug"] - bug_flags
+            all_passed = buggy_passed + (len(sel["audited_clean"]) - clean_flags)
+            true_cont = buggy_passed / all_passed if all_passed else (1.0 if sel["n_bug"] else 0.0)
+            is_open = found["gate_figure"]["value"] <= TAU
+            cont_true.append(true_cont)
+            cont_pooled.append(found["pooled"]["contamination"]["median"])
+            cont_worst.append(found["worst"]["contamination"]["median"])
+            gate_open.append(is_open)
+            gate_wrong.append(is_open and true_cont > TAU)
+            if is_open:
+                cont_when_open.append(true_cont)
+        if done:
+            cover.append(c_cover / done)
+            holds.append(c_holds / done)
+    errors = np.asarray(errors, float)
+    row = {key: cell[key] for key in ("kind", "scenario", "level", "reviewer", "audited", "cal_per_class",
+                                      "cal_clean", "support", "comparison_only")}
+    row.update({
+        "truth": truth, "n_bug": round(cell["audited"] * cell["level"]),
+        "banks": banks, "splits_per_bank": splits, "skipped_resplits": skipped,
+        "cover_per_bank": {"mean": float(np.mean(cover)), "p05": _p05(cover),
+                           "p50": float(np.percentile(cover, 50))},
+        "mean_error": float(errors.mean()), "share_within_0_10": float(np.mean(np.abs(errors) <= 0.10)),
+        "bound_holds": {"mean": float(np.mean(holds)), "p05": _p05(holds)},
+        "worst_upper_median": float(np.median(uppers)),
+        "contamination": {"true_mean": float(np.mean(cont_true)), "pooled_estimate_mean": float(np.mean(cont_pooled)),
+                          "worst_estimate_mean": float(np.mean(cont_worst))},
+        "gate": {"open_share": float(np.mean(gate_open)),
+                 "open_with_true_contamination_above_tau": float(np.mean(gate_wrong)),
+                 "true_contamination_when_open_mean": float(np.mean(cont_when_open)) if cont_when_open else None},
+    })
+    if cell["kind"] in ("A", "B", "D") and not cell["comparison_only"]:
+        row["cover_pass_mark"] = min(COVER_CAP, row["cover_per_bank"]["p05"])
+    if cell["kind"] == "D" and cell["scenario"] == "fallback":
+        row["gate"]["note"] = ("8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure "
+                               "only; a real gate says closed (correction 2 item 5)")
+    return row
+
+
+def _run_cell_job(job: tuple) -> dict:
+    return run_cell(*job)
+
+
+# ---- The sentinel's miss rates, exactly (correction 2 item 7) -------------------------------------------------------
+
+def sentinel_miss(buggy: int, runs: int, recall: float, recall_after: float, specificity: float,
+                  specificity_after: float, fires_at: int, base: tuple[int, int] = (2, 20)) -> float:
+    """P(fewer than `fires_at` of `runs` verdicts differ between the opening and closing pass), exactly.
+
+    Given the shared base flip rate r ~ Beta(base): a buggy run flagged at the opening (probability `recall`) differs
+    with probability 1 - (1 - r)(1 - d), d = (recall - recall_after) / recall; one passed at the opening differs with
+    probability r. A clean run passed at the opening (probability `specificity`) differs with 1 - (1 - r)(1 - e),
+    e = (specificity - specificity_after) / specificity; one flagged with r. Runs are independent given r; the count
+    is integrated over r by adaptive quadrature. With no drift the count is Beta-binomial(runs, base), as in
+    `drift.limit`.
+    """
+    d = (recall - recall_after) / recall if recall > 0 else 0.0
+    e = (specificity - specificity_after) / specificity if specificity > 0 else 0.0
+    if not (0.0 <= d <= 1.0 and 0.0 <= e <= 1.0):
+        raise ValueError(f"drift flip probabilities must be in [0, 1], got {d}, {e}")
+    clean = runs - buggy
+    k_b, k_c = np.arange(buggy + 1), np.arange(clean + 1)
+
+    def integrand(r: float) -> float:
+        p_b = recall * (1 - (1 - r) * (1 - d)) + (1 - recall) * r
+        p_c = specificity * (1 - (1 - r) * (1 - e)) + (1 - specificity) * r
+        dist = np.convolve(stats.binom.pmf(k_b, buggy, p_b), stats.binom.pmf(k_c, clean, p_c))
+        return float(dist[:fires_at].sum()) * float(stats.beta.pdf(r, *base))
+
+    value, _ = integrate.quad(integrand, 0.0, 1.0, epsabs=1e-12, epsrel=1e-10, limit=200)
+    return float(value)
+
+
+def sentinel_numbers() -> dict:
+    s = SENTINEL
+    a, b = s["base_flip_beta"]
+    limit = drift.limit(s["runs"], 1, s["runs"], 0.05)
+    if limit != s["campaign_fires_at"]:
+        raise ValueError(f"drift.limit(20, 1, 20, 0.05) is {limit}, the plan's rule fires at {s['campaign_fires_at']}")
+    report_at = s["report_fires_above"] + 1
+    rows = []
+    for name, se1, sp1, written, brackets in SENTINEL_DRIFTS:
+        def miss(fires_at, buggy):
+            return sentinel_miss(buggy, s["runs"], s["recall"], se1, s["specificity"], sp1, fires_at, (a, b))
+        lo, hi = s["buggy_brackets"]
+        rows.append({"drift": name, "recall_after": se1, "specificity_after": sp1,
+                     "campaign_rule_miss": {"buggy_10": miss(limit, s["buggy"]), "buggy_8": miss(limit, lo),
+                                            "buggy_12": miss(limit, hi)},
+                     "written_2026_11_24": {"miss": written, "brackets": list(brackets)},
+                     "report_rule_miss_info": {"buggy_10": miss(report_at, s["buggy"]), "buggy_8": miss(report_at, lo),
+                                               "buggy_12": miss(report_at, hi)}})
+    return {"settings": {**s, "buggy_brackets": list(s["buggy_brackets"]), "base_flip_beta": [a, b]},
+            "model": "relative drop, a drift flip and a base flip combined as 'or', exact over Beta(2, 20) "
+                     "(correction 2 item 7); brackets are 8 and 12 buggy runs",
+            "campaign_rule": {"fires_at": limit, "false_fire": float(stats.betabinom.sf(limit - 1, s["runs"], a, b))},
+            "report_rule": {"fires_above": s["report_fires_above"],
+                            "false_fire": float(stats.betabinom.sf(report_at - 1, s["runs"], a, b))},
+            "drifts": rows,
+            "why_written_figures_differ": "the 2026-11-24 one-off script was not saved and its words left the drop "
+                                          "(absolute or relative) and the flip combination open; these exact values "
+                                          "replace them (correction 2 item 7); neither fire rule changes"}
+
+
+# ---- The whole run ---------------------------------------------------------------------------------------------------
+
+def run_bank(banks: int = BANK_BANKS, splits: int = BANK_SPLITS, draws: int = BANK_DRAWS, workers: int = 1,
+             seed: int = BANK_SEED, cells: list[dict] | None = None) -> dict:
+    """Every cell (seeded by one child of SeedSequence(seed) each, in cell order, so the result does not depend on
+    the number of workers), the pass marks, kind C's simulated expectation, the B06 check and the sentinel."""
+    measured = load_bank_rates()
+    bases = pool_base_count()
+    cells = bank_cells() if cells is None else cells
+    children = np.random.SeedSequence(seed).spawn(len(cells))
+    jobs = []
+    for cell, child in zip(cells, children):
+        rates = measured["rates"][cell["reviewer"]]
+        jobs.append((cell, {b: v["rate"] for b, v in rates[cell["support"]].items()}, rates["specificity"], child,
+                     banks, splits, draws))
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        from eval import rq4_power as importable  # by module name, so workers can unpickle it under `-m` too
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            rows = list(pool.map(importable._run_cell_job, jobs))
+    else:
+        rows = [_run_cell_job(job) for job in jobs]
+
+    marks: dict = {}
+    for row in rows:
+        if "cover_pass_mark" in row:
+            marks.setdefault(row["kind"], {}).setdefault(row["scenario"], {}).setdefault(str(row["level"]), {})[
+                row["reviewer"]] = row["cover_pass_mark"]
+    by_key = {(r["kind"], r["scenario"], r["level"], r["reviewer"]): r for r in rows}
+    kind_c = []
+    for row in rows:
+        if row["kind"] != "C":
+            continue
+        a = by_key[("A", "bank", row["level"], row["reviewer"])]
+        kind_c.append({"scenario": row["scenario"], "level": row["level"], "reviewer": row["reviewer"],
+                       "pooled_cover_mean": row["cover_per_bank"]["mean"],
+                       "kind_a_pooled_cover_mean": a["cover_per_bank"]["mean"],
+                       "below_kind_a": row["cover_per_bank"]["mean"] < a["cover_per_bank"]["mean"],
+                       "bound_holds_mean": row["bound_holds"]["mean"],
+                       "bound_holds_at_least_0_95": row["bound_holds"]["mean"] >= BOUND_MARK_C})
+    return {
+        "what": "RQ4 bank simulation (4.2 amendment 3 item 5; correction 2 = plan section 15): what a correct "
+                "estimator shows on re-splits of one simulated bank of the real bank's size. Simulated "
+                "expectations, not results; no ledger, sealed table or review of rq4-bank-1 or rq4-b09 was read.",
+        "seed": seed, "draws": draws, "banks": banks, "splits_per_bank": splits,
+        "plan_values": [banks, splits, draws, seed] == [BANK_BANKS, BANK_SPLITS, BANK_DRAWS, BANK_SEED],
+        "inputs": [{"input": name, "value": value, "plan": line} for name, value, line in BANK_INPUTS],
+        "rates": measured["rates"], "parity_checks": measured["checks"], "b06_check": measured["b06"],
+        "kind_b_layout": {"bases": bases, "rule": "run i (canaries class-major, then the 160 clean runs) on base "
+                          "i mod 18; per re-split 9 random bases audited, the other 9 calibration",
+                          "limit": "simulation limit: the real base assignment is sealed and was not read, and the "
+                                   "simulated reviewer does not depend on the base, so kind B's simulated marks show "
+                                   "only its smaller sizes and the base-disjoint draw (correction 2 item 3)"},
+        "pass_marks": {"cover": marks, "cover_rule": "min(0.97, 5th percentile of per-bank cover across banks), "
+                       "kinds A, B and D; the union is the primary reviewer (plan :128)",
+                       "mean_error_within": MEAN_ERROR_MARK, "gate_wrongly_open_at_most": GATE_MARK,
+                       "kind_c": "relational: pooled cover below kind A's at the same level; worst-class bound "
+                                 f"holds in at least {BOUND_MARK_C} of re-splits (plan :132)"},
+        "kind_c_simulated_expectation": kind_c,
+        "fallback_cover": [{"kind": r["kind"], "level": r["level"], "reviewer": r["reviewer"],
+                            "cover_per_bank": r["cover_per_bank"], "cover_pass_mark": r.get("cover_pass_mark")}
+                           for r in rows if r["scenario"] == "fallback"],
+        "cells": rows,
+        "sentinel": sentinel_numbers(),
+    }
+
+
+def write_power(result: dict, out: Path = POWER_PATH) -> bytes:
+    """LF bytes, no time stamp: the same seed gives the same bytes."""
+    data = (json.dumps(result, indent=1) + "\n").encode("utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    return data
+
+
+def bank_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="python -m eval.rq4_power bank",
+                                     description="RQ4 bank simulation; writes eval/results/rq4/power.json")
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    parser.add_argument("--banks", type=int, default=BANK_BANKS, help="timing runs only (needs --out)")
+    parser.add_argument("--splits", type=int, default=BANK_SPLITS, help="timing runs only (needs --out)")
+    parser.add_argument("--draws", type=int, default=BANK_DRAWS, help="timing runs only (needs --out)")
+    parser.add_argument("--out", type=Path, default=POWER_PATH)
+    args = parser.parse_args(argv)
+    planned = (args.banks, args.splits, args.draws) == (BANK_BANKS, BANK_SPLITS, BANK_DRAWS)
+    if not planned and args.out.resolve() == POWER_PATH.resolve():
+        parser.error("power.json is written only with the plan's banks, re-splits and draws; give --out elsewhere")
+    started = time.perf_counter()
+    result = run_bank(args.banks, args.splits, args.draws, args.workers)
+    write_power(result, args.out)
+    for line in result["parity_checks"]:
+        print("parity", line)
+    for kind, scenarios in result["pass_marks"]["cover"].items():
+        for scenario, levels in scenarios.items():
+            for level, by_reviewer in levels.items():
+                print(f"cover pass mark {kind} {scenario} {level}: " +
+                      ", ".join(f"{r} {v:.3f}" for r, v in by_reviewer.items()))
+    s = result["sentinel"]
+    print(f"sentinel false fire: >= {s['campaign_rule']['fires_at']} of 20 {s['campaign_rule']['false_fire']:.4f}, "
+          f"> {s['report_rule']['fires_above']} of 20 {s['report_rule']['false_fire']:.4f}")
+    for row in s["drifts"]:
+        m = row["campaign_rule_miss"]
+        print(f"sentinel miss, {row['drift']}: {m['buggy_10']:.3f} ({m['buggy_8']:.3f} at 8, {m['buggy_12']:.3f} at 12)"
+              f"; written {row['written_2026_11_24']['miss']}")
+    print(f"wrote {args.out}: {len(result['cells'])} cells, {time.perf_counter() - started:.0f} s, "
+          f"{args.workers} workers")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["bank"]:
+        return bank_main(argv[1:])
     parser = argparse.ArgumentParser(prog="python -m eval.rq4_power", description=__doc__.split("\n")[0])
     parser.add_argument("--reps", type=int, default=1000)
     parser.add_argument("--draws", type=int, default=1000)

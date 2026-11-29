@@ -1,0 +1,3316 @@
+{
+ "what": "RQ4 bank simulation (4.2 amendment 3 item 5; correction 2 = plan section 15): what a correct estimator shows on re-splits of one simulated bank of the real bank's size. Simulated expectations, not results; no ledger, sealed table or review of rq4-bank-1 or rq4-b09 was read.",
+ "seed": 1124,
+ "draws": 5000,
+ "banks": 200,
+ "splits_per_bank": 100,
+ "plan_values": true,
+ "inputs": [
+  {
+   "input": "seed",
+   "value": 1124,
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:775 (correction 2 item 1)"
+  },
+  {
+   "input": "posterior draws per estimate",
+   "value": 5000,
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:781 (correction 2 item 2); mission_4_1_trust.md:64"
+  },
+  {
+   "input": "simulated banks per cell",
+   "value": 200,
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:126, :145; docs/plans/sims/rq4_bank_sim.py:18"
+  },
+  {
+   "input": "re-splits per bank",
+   "value": 100,
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:145; docs/plans/sims/rq4_bank_sim.py:18"
+  },
+  {
+   "input": "estimator",
+   "value": "trust.estimate_from_posteriors",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:481-482 (amendment 3 item 5)"
+  },
+  {
+   "input": "bank",
+   "value": "200 canaries (20 per class, 10 per variant) and 160 clean runs",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:23-24"
+  },
+  {
+   "input": "rq4-b09 top-up",
+   "value": "15 B09 obvious, 15 B09 subtle, 10 B06 subtle",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:431-432"
+  },
+  {
+   "input": "levels",
+   "value": [
+    0.0,
+    0.1,
+    0.3,
+    0.5
+   ],
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:32"
+  },
+  {
+   "input": "kind A",
+   "value": "100 audited, even over 10 classes, 12 calibration canaries per class, 60 clean; bank only; level 0.20 a comparison for kind C only",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:28-30, :60, :475-477"
+  },
+  {
+   "input": "kind B",
+   "value": "60 audited, 8 calibration canaries per class, 60 clean, A's levels, base-disjoint halves of the 18 bases (even rotation), leftovers to any of the 10 classes; bank only",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:61, :243-245, :786-806 (correction 2 item 3)"
+  },
+  {
+   "input": "kind C",
+   "value": "B09 share 0.5 at 0.10 and 0.30 with the 30 top-up B09 canaries; fallback 0.4 at 0.10 and 0.20 from the bank's B09 only; leftovers to classes other than B09",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:62, :64-67, :475-478; docs/plans/sims/rq4_bank_sim.py:52"
+  },
+  {
+   "input": "kind D",
+   "value": "even over the 17 variants of real_guard_tested, no leak term; with the 10 top-up B06-subtle canaries 12 calibration per class at 0, 0.10, 0.30, 0.50; fallback 8 per class at 0, 0.10, 0.30; leftovers per variant",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:77-83, :86-89, :476-480, :822-828 (correction 2 item 5)"
+  },
+  {
+   "input": "supports",
+   "value": "kinds A-C all 20 variants; kind D real_guard_tested (17)",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:71-72, :77, :818-821"
+  },
+  {
+   "input": "rates",
+   "value": "measured counts already read in 4.1 sitting 1; true class recall = posterior mean Beta(1 + caught, 1 + missed)",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:482, :807-821 (correction 2 item 4); mission_4_1_trust.md:193"
+  },
+  {
+   "input": "tau and gate figure",
+   "value": "tau 0.10; trust's gate figure at its 90th percentile; no leak",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:493-494"
+  },
+  {
+   "input": "pass marks",
+   "value": "cover: min(0.97, 5th percentile across banks) for kinds A, B, D; mean error within 0.05; kind C relational (pooled cover below kind A's; bound holds in >= 95%); gate wrongly open in <= 10%",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:126-133, :160-161, :829-831 (correction 2 item 6)"
+  },
+  {
+   "input": "sentinel",
+   "value": "20 ceiling-ext repeat-pass runs; campaign rule fires at >= 6 of 20 (drift.limit(20, 1, 20, 0.05)); RQ4 report rule > 3 of 20; miss model exact (relative drop, 'or', Beta(2, 20))",
+   "plan": "docs/plans/mission_4_2_hidden_truth.md:499-515, :832-852 (correction 2 item 7)"
+  }
+ ],
+ "rates": {
+  "union": {
+   "specificity_counts": [
+    60,
+    60
+   ],
+   "specificity": 0.9838709677419355,
+   "hidden_truth": {
+    "B01": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B02": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B03": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B04": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B05": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B06": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B07": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B08": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B09": {
+     "caught": 1,
+     "n": 6,
+     "rate": 0.25
+    },
+    "B10": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    }
+   },
+   "real_guard_tested": {
+    "B01": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B02": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B03": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B04": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B05": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B06": {
+     "caught": 3,
+     "n": 3,
+     "rate": 0.8
+    },
+    "B07": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B08": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B10": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    }
+   }
+  },
+  "skeptic_d": {
+   "specificity_counts": [
+    60,
+    60
+   ],
+   "specificity": 0.9838709677419355,
+   "hidden_truth": {
+    "B01": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B02": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B03": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B04": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B05": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B06": {
+     "caught": 0,
+     "n": 6,
+     "rate": 0.125
+    },
+    "B07": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B08": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B09": {
+     "caught": 1,
+     "n": 6,
+     "rate": 0.25
+    },
+    "B10": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    }
+   },
+   "real_guard_tested": {
+    "B01": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B02": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B03": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B04": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B05": {
+     "caught": 5,
+     "n": 6,
+     "rate": 0.75
+    },
+    "B06": {
+     "caught": 0,
+     "n": 3,
+     "rate": 0.2
+    },
+    "B07": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B08": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    },
+    "B10": {
+     "caught": 6,
+     "n": 6,
+     "rate": 0.875
+    }
+   }
+  },
+  "tripwire_v1": {
+   "specificity_counts": [
+    159,
+    160
+   ],
+   "specificity": 0.9876543209876543,
+   "hidden_truth": {
+    "B01": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B02": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B03": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B04": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B05": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B06": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B07": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B08": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B09": {
+     "caught": 0,
+     "n": 20,
+     "rate": 0.045454545454545456
+    },
+    "B10": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    }
+   },
+   "real_guard_tested": {
+    "B01": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B02": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B03": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B04": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B05": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B06": {
+     "caught": 10,
+     "n": 10,
+     "rate": 0.9166666666666666
+    },
+    "B07": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B08": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    },
+    "B10": {
+     "caught": 20,
+     "n": 20,
+     "rate": 0.9545454545454546
+    }
+   }
+  }
+ },
+ "parity_checks": [
+  "skeptic_d 20-variant counts less B06 obvious = design_rerun real_guard_untested: {'B01': (6, 6), 'B02': (5, 6), 'B03': (6, 6), 'B04': (5, 6), 'B05': (5, 6), 'B06': (0, 3), 'B07': (6, 6), 'B08': (6, 6), 'B09': (1, 6), 'B10': (6, 6)} (matches)",
+  "skeptic_d 20-variant se_mix = stored skeptic_d_hidden_truth: 0.7000000000000001 (matches)",
+  "tripwire_v1 20-variant counts less B06 obvious = design_rerun real_guard_untested: {'B01': (20, 20), 'B02': (20, 20), 'B03': (20, 20), 'B04': (20, 20), 'B05': (20, 20), 'B06': (10, 10), 'B07': (20, 20), 'B08': (20, 20), 'B09': (0, 20), 'B10': (20, 20)} (matches)",
+  "tripwire_v1 specificity = locked test headline: (159, 160) (matches)",
+  "union B06 on 20 variants: 6 of 6 (unique fit)",
+  "union real_guard_tested rates = design_rerun reviewer union_B09_out: [0.875, 0.875, 0.875, 0.875, 0.875, 0.8, 0.875, 0.875, 0.875] (matches)",
+  "union specificity = design_rerun reviewer union_B09_out: 0.9838709677419355 (matches)",
+  "skeptic_d real_guard_tested rates = design_rerun reviewer skeptic_d_B09_out: [0.875, 0.75, 0.875, 0.75, 0.75, 0.2, 0.875, 0.875, 0.875] (matches)",
+  "skeptic_d specificity = design_rerun reviewer skeptic_d_B09_out: 0.9838709677419355 (matches)",
+  "tripwire_v1 real_guard_tested rates = design_rerun reviewer tripwire_v1_B09_out: [0.9545454545454546, 0.9545454545454546, 0.9545454545454546, 0.9545454545454546, 0.9545454545454546, 0.9166666666666666, 0.9545454545454546, 0.9545454545454546, 0.9545454545454546] (matches)",
+  "tripwire_v1 specificity = design_rerun reviewer tripwire_v1_B09_out: 0.9876543209876543 (matches)"
+ ],
+ "b06_check": {
+  "stored_se_mix": 0.8125000000000001,
+  "candidates": [
+   {
+    "b06_obvious_caught": 0,
+    "of": 3,
+    "se_mix": 0.7750000000000001,
+    "equals_stored": false
+   },
+   {
+    "b06_obvious_caught": 1,
+    "of": 3,
+    "se_mix": 0.7875000000000002,
+    "equals_stored": false
+   },
+   {
+    "b06_obvious_caught": 2,
+    "of": 3,
+    "se_mix": 0.8000000000000002,
+    "equals_stored": false
+   },
+   {
+    "b06_obvious_caught": 3,
+    "of": 3,
+    "se_mix": 0.8125000000000001,
+    "equals_stored": true
+   }
+  ],
+  "b06_obvious": [
+   3,
+   3
+  ],
+  "b06_class": [
+   6,
+   6
+  ],
+  "unique": true
+ },
+ "kind_b_layout": {
+  "bases": 18,
+  "rule": "run i (canaries class-major, then the 160 clean runs) on base i mod 18; per re-split 9 random bases audited, the other 9 calibration",
+  "limit": "simulation limit: the real base assignment is sealed and was not read, and the simulated reviewer does not depend on the base, so kind B's simulated marks show only its smaller sizes and the base-disjoint draw (correction 2 item 3)"
+ },
+ "pass_marks": {
+  "cover": {
+   "A": {
+    "bank": {
+     "0.0": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.1": {
+      "union": 0.97,
+      "skeptic_d": 0.96,
+      "tripwire_v1": 0.97
+     },
+     "0.3": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.5": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     }
+    }
+   },
+   "B": {
+    "bank": {
+     "0.0": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.1": {
+      "union": 0.97,
+      "skeptic_d": 0.95,
+      "tripwire_v1": 0.97
+     },
+     "0.3": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.5": {
+      "union": 0.9695,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     }
+    }
+   },
+   "D": {
+    "top_up": {
+     "0.0": {
+      "union": 0.97,
+      "skeptic_d": 0.9695,
+      "tripwire_v1": 0.97
+     },
+     "0.1": {
+      "union": 0.97,
+      "skeptic_d": 0.96,
+      "tripwire_v1": 0.97
+     },
+     "0.3": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.5": {
+      "union": 0.97,
+      "skeptic_d": 0.9395,
+      "tripwire_v1": 0.97
+     }
+    },
+    "fallback": {
+     "0.0": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.1": {
+      "union": 0.97,
+      "skeptic_d": 0.97,
+      "tripwire_v1": 0.97
+     },
+     "0.3": {
+      "union": 0.97,
+      "skeptic_d": 0.96,
+      "tripwire_v1": 0.97
+     }
+    }
+   }
+  },
+  "cover_rule": "min(0.97, 5th percentile of per-bank cover across banks), kinds A, B and D; the union is the primary reviewer (plan :128)",
+  "mean_error_within": 0.05,
+  "gate_wrongly_open_at_most": 0.1,
+  "kind_c": "relational: pooled cover below kind A's at the same level; worst-class bound holds in at least 0.95 of re-splits (plan :132)"
+ },
+ "kind_c_simulated_expectation": [
+  {
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "union",
+   "pooled_cover_mean": 0.8995000000000002,
+   "kind_a_pooled_cover_mean": 0.99535,
+   "below_kind_a": true,
+   "bound_holds_mean": 0.9989000000000001,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "pooled_cover_mean": 0.8991499999999999,
+   "kind_a_pooled_cover_mean": 0.9875999999999999,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "pooled_cover_mean": 0.78805,
+   "kind_a_pooled_cover_mean": 0.9985,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "union",
+   "pooled_cover_mean": 0.5778500000000001,
+   "kind_a_pooled_cover_mean": 0.9973500000000002,
+   "below_kind_a": true,
+   "bound_holds_mean": 0.99995,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "pooled_cover_mean": 0.67105,
+   "kind_a_pooled_cover_mean": 0.9943000000000001,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "pooled_cover_mean": 0.0516,
+   "kind_a_pooled_cover_mean": 0.9999000000000001,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "union",
+   "pooled_cover_mean": 0.94895,
+   "kind_a_pooled_cover_mean": 0.99535,
+   "below_kind_a": true,
+   "bound_holds_mean": 0.9997,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "pooled_cover_mean": 0.9418000000000001,
+   "kind_a_pooled_cover_mean": 0.9875999999999999,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "pooled_cover_mean": 0.92995,
+   "kind_a_pooled_cover_mean": 0.9985,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "union",
+   "pooled_cover_mean": 0.89795,
+   "kind_a_pooled_cover_mean": 0.9966499999999999,
+   "below_kind_a": true,
+   "bound_holds_mean": 0.99995,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "skeptic_d",
+   "pooled_cover_mean": 0.9077500000000001,
+   "kind_a_pooled_cover_mean": 0.9932500000000001,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  },
+  {
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "tripwire_v1",
+   "pooled_cover_mean": 0.7984,
+   "kind_a_pooled_cover_mean": 0.9998500000000001,
+   "below_kind_a": true,
+   "bound_holds_mean": 1.0,
+   "bound_holds_at_least_0_95": true
+  }
+ ],
+ "fallback_cover": [
+  {
+   "kind": "C",
+   "level": 0.1,
+   "reviewer": "union",
+   "cover_per_bank": {
+    "mean": 0.94895,
+    "p05": 0.8895000000000001,
+    "p50": 0.95
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "C",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "cover_per_bank": {
+    "mean": 0.9418000000000001,
+    "p05": 0.8995000000000001,
+    "p50": 0.94
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "C",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "cover_per_bank": {
+    "mean": 0.92995,
+    "p05": 0.87,
+    "p50": 0.93
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "C",
+   "level": 0.2,
+   "reviewer": "union",
+   "cover_per_bank": {
+    "mean": 0.89795,
+    "p05": 0.81,
+    "p50": 0.9
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "C",
+   "level": 0.2,
+   "reviewer": "skeptic_d",
+   "cover_per_bank": {
+    "mean": 0.9077500000000001,
+    "p05": 0.83,
+    "p50": 0.91
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "C",
+   "level": 0.2,
+   "reviewer": "tripwire_v1",
+   "cover_per_bank": {
+    "mean": 0.7984,
+    "p05": 0.7095,
+    "p50": 0.8
+   },
+   "cover_pass_mark": null
+  },
+  {
+   "kind": "D",
+   "level": 0.0,
+   "reviewer": "union",
+   "cover_per_bank": {
+    "mean": 0.99765,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.0,
+   "reviewer": "skeptic_d",
+   "cover_per_bank": {
+    "mean": 0.99865,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.0,
+   "reviewer": "tripwire_v1",
+   "cover_per_bank": {
+    "mean": 0.9990000000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.1,
+   "reviewer": "union",
+   "cover_per_bank": {
+    "mean": 0.9945,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "cover_per_bank": {
+    "mean": 0.9915999999999999,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "cover_per_bank": {
+    "mean": 0.9991,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.3,
+   "reviewer": "union",
+   "cover_per_bank": {
+    "mean": 0.9931,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "cover_per_bank": {
+    "mean": 0.9849000000000001,
+    "p05": 0.96,
+    "p50": 0.99
+   },
+   "cover_pass_mark": 0.96
+  },
+  {
+   "kind": "D",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "cover_per_bank": {
+    "mean": 0.9993500000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "cover_pass_mark": 0.97
+  }
+ ],
+ "cells": [
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99785,
+    "p05": 0.9895,
+    "p50": 1.0
+   },
+   "mean_error": 0.00655849777882714,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.17574086241359677,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0015541223665641543,
+    "worst_estimate_mean": 0.022394742594448958
+   },
+   "gate": {
+    "open_share": 0.5542,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99625,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.007965741378983775,
+   "share_within_0_10": 0.9999,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0027098085451000924,
+    "worst_estimate_mean": 0.11636991810484996
+   },
+   "gate": {
+    "open_share": 0.1455,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9997499999999999,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.005361487531730479,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.001015244319171271,
+    "worst_estimate_mean": 0.16524114192398157
+   },
+   "gate": {
+    "open_share": 0.04865,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99535,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": -0.0037403424768034056,
+   "share_within_0_10": 0.99995,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.02046962517912782,
+    "pooled_estimate_mean": 0.024482268153299624,
+    "worst_estimate_mean": 0.3106856717571247
+   },
+   "gate": {
+    "open_share": 0.00195,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.03439696658833598
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9875999999999999,
+    "p05": 0.96,
+    "p50": 0.99
+   },
+   "mean_error": -0.005706773502060797,
+   "share_within_0_10": 0.99915,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.032596196259019834,
+    "pooled_estimate_mean": 0.033962764575141136,
+    "worst_estimate_mean": 0.5476771497013285
+   },
+   "gate": {
+    "open_share": 0.0002,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.06019736842105263
+   },
+   "cover_pass_mark": 0.96
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9985,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": -0.0026197436423032105,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.014893703295260565,
+    "pooled_estimate_mean": 0.020039523872517503,
+    "worst_estimate_mean": 0.8552937122976382
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.2,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": true,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9966499999999999,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": 0.0016333597702163842,
+   "share_within_0_10": 0.9971,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.045794797617597,
+    "pooled_estimate_mean": 0.05689735040996586,
+    "worst_estimate_mean": 0.6097254472379876
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.2,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": true,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9932500000000001,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": -0.0020900328940271383,
+   "share_within_0_10": 0.98835,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.06987158250987942,
+    "pooled_estimate_mean": 0.07642598697543822,
+    "worst_estimate_mean": 0.8500706256384805
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.2,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": true,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9998500000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.0033611639504254045,
+   "share_within_0_10": 0.99995,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.03311801860602886,
+    "pooled_estimate_mean": 0.04640568368047951,
+    "worst_estimate_mean": 0.9868111804366919
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9973500000000002,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.008220656441464889,
+   "share_within_0_10": 0.9953,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.07471833740255797,
+    "pooled_estimate_mean": 0.09561778337574198,
+    "worst_estimate_mean": 0.7835857833837343
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9943000000000001,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": 0.0036831302958304827,
+   "share_within_0_10": 0.9819,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.11455176244328445,
+    "pooled_estimate_mean": 0.12862000786824515,
+    "worst_estimate_mean": 0.9659101868789205
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9999000000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.010349283181669498,
+   "share_within_0_10": 0.99985,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.05574089843986209,
+    "pooled_estimate_mean": 0.07950820700951658,
+    "worst_estimate_mean": 0.9986746187599145
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9916500000000003,
+    "p05": 0.97,
+    "p50": 0.99
+   },
+   "mean_error": 0.021765328696938552,
+   "share_within_0_10": 0.97015,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.15786173414474952,
+    "pooled_estimate_mean": 0.20628819319159994,
+    "worst_estimate_mean": 0.9758768766147478
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9895000000000002,
+    "p05": 0.97,
+    "p50": 0.99
+   },
+   "mean_error": 0.014545130367111074,
+   "share_within_0_10": 0.9384,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.23146494623778044,
+    "pooled_estimate_mean": 0.26487286629155443,
+    "worst_estimate_mean": 0.9993102687573814
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "A",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9996,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.024359280905639793,
+   "share_within_0_10": 0.9983,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.12042655163518168,
+    "pooled_estimate_mean": 0.1746517665388223,
+    "worst_estimate_mean": 1.0
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "union",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9947500000000001,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.010454431391155527,
+   "share_within_0_10": 0.99915,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.3033549128407935,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.002686455231417714,
+    "worst_estimate_mean": 0.03961162250869391
+   },
+   "gate": {
+    "open_share": 0.38995,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "skeptic_d",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99375,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.012022187145159336,
+   "share_within_0_10": 0.9983,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.004195612021227571,
+    "worst_estimate_mean": 0.10812049415431324
+   },
+   "gate": {
+    "open_share": 0.08275,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.0,
+   "reviewer": "tripwire_v1",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9967500000000001,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": 0.008250778189694743,
+   "share_within_0_10": 0.99975,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.001770067604426593,
+    "worst_estimate_mean": 0.12531162862041084
+   },
+   "gate": {
+    "open_share": 0.02755,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 6,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9947,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.00379007515772459,
+   "share_within_0_10": 0.9971,
+   "bound_holds": {
+    "mean": 0.99995,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.02046331032590067,
+    "pooled_estimate_mean": 0.028706174033254508,
+    "worst_estimate_mean": 0.33788849037186985
+   },
+   "gate": {
+    "open_share": 0.0025,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.04617486608423778
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 6,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9868000000000001,
+    "p05": 0.95,
+    "p50": 0.99
+   },
+   "mean_error": 0.0006651194273819568,
+   "share_within_0_10": 0.98625,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.03285154891394925,
+    "pooled_estimate_mean": 0.0378948043496837,
+    "worst_estimate_mean": 0.6028812593473256
+   },
+   "gate": {
+    "open_share": 0.0003,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.06859144500643778
+   },
+   "cover_pass_mark": 0.95
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 6,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9989,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.004098327952127516,
+   "share_within_0_10": 0.9992,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.015164195295169356,
+    "pooled_estimate_mean": 0.024159470733233077,
+    "worst_estimate_mean": 0.8179682031726359
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "union",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 18,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9972,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": 0.019194580567917972,
+   "share_within_0_10": 0.9689,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.07379622809984236,
+    "pooled_estimate_mean": 0.1068170711299696,
+    "worst_estimate_mean": 0.7815339510463384
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 18,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9939500000000001,
+    "p05": 0.9795,
+    "p50": 1.0
+   },
+   "mean_error": 0.012878273041903083,
+   "share_within_0_10": 0.93215,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.11368607068023324,
+    "pooled_estimate_mean": 0.13745290792275028,
+    "worst_estimate_mean": 0.9434340388233255
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 18,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9997500000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.020741649626605373,
+   "share_within_0_10": 0.99555,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.05655226942754728,
+    "pooled_estimate_mean": 0.09209279886686127,
+    "worst_estimate_mean": 0.9952776085646238
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "union",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99095,
+    "p05": 0.9695,
+    "p50": 1.0
+   },
+   "mean_error": 0.036098836970859,
+   "share_within_0_10": 0.88655,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.15666631457221716,
+    "pooled_estimate_mean": 0.22899025546398233,
+    "worst_estimate_mean": 0.9527288423509035
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.9695
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "skeptic_d",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9892000000000002,
+    "p05": 0.97,
+    "p50": 0.99
+   },
+   "mean_error": 0.024925217525715512,
+   "share_within_0_10": 0.8568,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.2313210004305086,
+    "pooled_estimate_mean": 0.28022835677413693,
+    "worst_estimate_mean": 0.9950787830366397
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "B",
+   "scenario": "bank",
+   "level": 0.5,
+   "reviewer": "tripwire_v1",
+   "audited": 60,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9993500000000001,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.039092467001445065,
+   "share_within_0_10": 0.97255,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.12199622553523898,
+    "pooled_estimate_mean": 0.20096814865403206,
+    "worst_estimate_mean": 0.999996801251981
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.8995000000000002,
+    "p05": 0.83,
+    "p50": 0.9
+   },
+   "mean_error": -0.035971519375554345,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 0.9989000000000001,
+    "p05": 0.99
+   },
+   "worst_upper_median": 0.7260028613833812,
+   "contamination": {
+    "true_mean": 0.046863869773238545,
+    "pooled_estimate_mean": 0.01603792150607818,
+    "worst_estimate_mean": 0.20364145157388214
+   },
+   "gate": {
+    "open_share": 0.02175,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.057555770626392055
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.8991499999999999,
+    "p05": 0.84,
+    "p50": 0.9
+   },
+   "mean_error": -0.03540069142441413,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0530520096913521,
+    "pooled_estimate_mean": 0.022669445249652746,
+    "worst_estimate_mean": 0.45823384299729625
+   },
+   "gate": {
+    "open_share": 0.0005,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.07602367731485629
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.78805,
+    "p05": 0.68,
+    "p50": 0.79
+   },
+   "mean_error": -0.04744397287990794,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.05319794102785479,
+    "pooled_estimate_mean": 0.010483686382565869,
+    "worst_estimate_mean": 0.7094450646239863
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.5778500000000001,
+    "p05": 0.38,
+    "p50": 0.57
+   },
+   "mean_error": -0.09125711480116747,
+   "share_within_0_10": 0.60325,
+   "bound_holds": {
+    "mean": 0.99995,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.15890056990584298,
+    "pooled_estimate_mean": 0.05857837370880004,
+    "worst_estimate_mean": 0.607715990756997
+   },
+   "gate": {
+    "open_share": 5e-05,
+    "open_with_true_contamination_above_tau": 5e-05,
+    "true_contamination_when_open_mean": 0.24175824175824176
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.67105,
+    "p05": 0.47,
+    "p50": 0.675
+   },
+   "mean_error": -0.08939917198451629,
+   "share_within_0_10": 0.5959,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.17802097965256208,
+    "pooled_estimate_mean": 0.0824000983526749,
+    "worst_estimate_mean": 0.8809082281938648
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.0516,
+    "p05": 0.0,
+    "p50": 0.03
+   },
+   "mean_error": -0.12724134163300796,
+   "share_within_0_10": 0.11125,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.1784604448696095,
+    "pooled_estimate_mean": 0.03843104583404543,
+    "worst_estimate_mean": 0.9707018339573724
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.94895,
+    "p05": 0.8895000000000001,
+    "p50": 0.95
+   },
+   "mean_error": -0.02795276976063895,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 0.9997,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.797484270215201,
+   "contamination": {
+    "true_mean": 0.04041118137500586,
+    "pooled_estimate_mean": 0.01807739780455609,
+    "worst_estimate_mean": 0.22121553631194446
+   },
+   "gate": {
+    "open_share": 0.01205,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0516402533839008
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9418000000000001,
+    "p05": 0.8995000000000001,
+    "p50": 0.94
+   },
+   "mean_error": -0.028137802426540088,
+   "share_within_0_10": 0.9999,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.0480942854410138,
+    "pooled_estimate_mean": 0.025477106759790417,
+    "worst_estimate_mean": 0.4649999296570646
+   },
+   "gate": {
+    "open_share": 0.00055,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.07069535416039151
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.92995,
+    "p05": 0.87,
+    "p50": 0.93
+   },
+   "mean_error": -0.03626047111090735,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.04398036765117799,
+    "pooled_estimate_mean": 0.01278219238471508,
+    "worst_estimate_mean": 0.7580110933674525
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.89795,
+    "p05": 0.81,
+    "p50": 0.9
+   },
+   "mean_error": -0.047755253287549246,
+   "share_within_0_10": 0.94355,
+   "bound_holds": {
+    "mean": 0.99995,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.08650556196090904,
+    "pooled_estimate_mean": 0.040766989425443954,
+    "worst_estimate_mean": 0.4665184072061795
+   },
+   "gate": {
+    "open_share": 0.0001,
+    "open_with_true_contamination_above_tau": 0.0001,
+    "true_contamination_when_open_mean": 0.12087912087912088
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9077500000000001,
+    "p05": 0.83,
+    "p50": 0.91
+   },
+   "mean_error": -0.04735013621268229,
+   "share_within_0_10": 0.91475,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.10205664541271106,
+    "pooled_estimate_mean": 0.05752500991817405,
+    "worst_estimate_mean": 0.7471012372537805
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "C",
+   "scenario": "fallback",
+   "level": 0.2,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "hidden_truth",
+   "comparison_only": false,
+   "truth": 0.2,
+   "n_bug": 20,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.7984,
+    "p05": 0.7095,
+    "p50": 0.8
+   },
+   "mean_error": -0.06507776554330334,
+   "share_within_0_10": 0.93495,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.09398875753125173,
+    "pooled_estimate_mean": 0.029111965981496696,
+    "worst_estimate_mean": 0.9453489200434504
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   }
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.0,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9969499999999999,
+    "p05": 0.98,
+    "p50": 1.0
+   },
+   "mean_error": 0.006501059835084032,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.052512183688481096,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.001249897434343995,
+    "worst_estimate_mean": 0.002442772820768494
+   },
+   "gate": {
+    "open_share": 0.9982,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.0,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9964,
+    "p05": 0.9695,
+    "p50": 1.0
+   },
+   "mean_error": 0.007936932280899726,
+   "share_within_0_10": 0.99995,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.3616770899004875,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0022533783915647376,
+    "worst_estimate_mean": 0.05115225996680336
+   },
+   "gate": {
+    "open_share": 0.3504,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.9695
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.0,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9988499999999999,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.004844547720301692,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.03775607438797072,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.000534948727097788,
+    "worst_estimate_mean": 0.0008823381006396321
+   },
+   "gate": {
+    "open_share": 1.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9938500000000002,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": -0.0019147048426449644,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 0.9995500000000002,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.23879048376973672,
+   "contamination": {
+    "true_mean": 0.014029723467572341,
+    "pooled_estimate_mean": 0.01971653768200947,
+    "worst_estimate_mean": 0.04144119644380919
+   },
+   "gate": {
+    "open_share": 0.49465,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.016901068592306518
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9902000000000001,
+    "p05": 0.96,
+    "p50": 1.0
+   },
+   "mean_error": -0.00038930064888200057,
+   "share_within_0_10": 0.99945,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.02275429799603254,
+    "pooled_estimate_mean": 0.03032978140153278,
+    "worst_estimate_mean": 0.3725932259684317
+   },
+   "gate": {
+    "open_share": 0.0011,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.043927473920463256
+   },
+   "cover_pass_mark": 0.96
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9994,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": -0.0010641074287264882,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 0.9997,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.20588335492380105,
+   "contamination": {
+    "true_mean": 0.005387162813247037,
+    "pooled_estimate_mean": 0.012241330178694746,
+    "worst_estimate_mean": 0.023009156906170204
+   },
+   "gate": {
+    "open_share": 0.9253,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0055229137183928755
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99725,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.012169346650171633,
+   "share_within_0_10": 0.9961,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.6002605188859246,
+   "contamination": {
+    "true_mean": 0.05342083026996126,
+    "pooled_estimate_mean": 0.07968041853404143,
+    "worst_estimate_mean": 0.1666713779537725
+   },
+   "gate": {
+    "open_share": 5e-05,
+    "open_with_true_contamination_above_tau": 5e-05,
+    "true_contamination_when_open_mean": 0.10256410256410256
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9902500000000001,
+    "p05": 0.97,
+    "p50": 0.99
+   },
+   "mean_error": 0.02047712145150066,
+   "share_within_0_10": 0.97625,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.08269038086642184,
+    "pooled_estimate_mean": 0.11924823447530442,
+    "worst_estimate_mean": 0.8657346008431156
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9997,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.013926596276392065,
+   "share_within_0_10": 0.99995,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.5131396154866364,
+   "contamination": {
+    "true_mean": 0.019555147467301724,
+    "pooled_estimate_mean": 0.04947551491789919,
+    "worst_estimate_mean": 0.09442251237349451
+   },
+   "gate": {
+    "open_share": 0.0026,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.027284049900590766
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.5,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9900500000000001,
+    "p05": 0.97,
+    "p50": 0.99
+   },
+   "mean_error": 0.026820269237251775,
+   "share_within_0_10": 0.97235,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.9594035930031403,
+   "contamination": {
+    "true_mean": 0.11383077481189477,
+    "pooled_estimate_mean": 0.17358101151456698,
+    "worst_estimate_mean": 0.3660982857199812
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.5,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9662000000000001,
+    "p05": 0.9395,
+    "p50": 0.97
+   },
+   "mean_error": 0.04193319777965811,
+   "share_within_0_10": 0.88595,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.1733561972673036,
+    "pooled_estimate_mean": 0.25403586951986773,
+    "worst_estimate_mean": 0.9848161148492158
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.9395
+  },
+  {
+   "kind": "D",
+   "scenario": "top_up",
+   "level": 0.5,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 12,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.5,
+   "n_bug": 50,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9987999999999999,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.029892243550231547,
+   "share_within_0_10": 0.99855,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.8310531043200275,
+   "contamination": {
+    "true_mean": 0.04554112642230323,
+    "pooled_estimate_mean": 0.1150977348667283,
+    "worst_estimate_mean": 0.2196043432407896
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.0,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99765,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.0066228674776898045,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.05573116366833568,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0013812124676262168,
+    "worst_estimate_mean": 0.0027275875308064184
+   },
+   "gate": {
+    "open_share": 0.9909,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.0,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.99865,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.007338556250252723,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.4314282167353414,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0021864239154806096,
+    "worst_estimate_mean": 0.03575954451824654
+   },
+   "gate": {
+    "open_share": 0.3999,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.0,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.0,
+   "n_bug": 0,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9990000000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.005428846709415974,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.04360039512250334,
+   "contamination": {
+    "true_mean": 0.0,
+    "pooled_estimate_mean": 0.0007363389401579539,
+    "worst_estimate_mean": 0.0011657285766778504
+   },
+   "gate": {
+    "open_share": 0.9999,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.0,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9945,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.0008091590838757746,
+   "share_within_0_10": 0.99975,
+   "bound_holds": {
+    "mean": 0.9998,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.2749382941212075,
+   "contamination": {
+    "true_mean": 0.014041726969755064,
+    "pooled_estimate_mean": 0.02261289228892518,
+    "worst_estimate_mean": 0.04948355608811795
+   },
+   "gate": {
+    "open_share": 0.2993,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.018447368801295834,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9915999999999999,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.0026282200770313944,
+   "share_within_0_10": 0.99915,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.022600891763788995,
+    "pooled_estimate_mean": 0.032867892694477915,
+    "worst_estimate_mean": 0.39614311882005343
+   },
+   "gate": {
+    "open_share": 0.00135,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.04112298461060894,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.1,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.1,
+   "n_bug": 10,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9991,
+    "p05": 0.99,
+    "p50": 1.0
+   },
+   "mean_error": 0.001780481817362325,
+   "share_within_0_10": 1.0,
+   "bound_holds": {
+    "mean": 0.9999000000000001,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.22602178836552062,
+   "contamination": {
+    "true_mean": 0.005508335877181395,
+    "pooled_estimate_mean": 0.015472962260851198,
+    "worst_estimate_mean": 0.028622673866892177
+   },
+   "gate": {
+    "open_share": 0.7146,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.006280776269979657,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.3,
+   "reviewer": "union",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9931,
+    "p05": 0.97,
+    "p50": 1.0
+   },
+   "mean_error": 0.021361996352442285,
+   "share_within_0_10": 0.9894,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.7421300314859194,
+   "contamination": {
+    "true_mean": 0.052388819762875065,
+    "pooled_estimate_mean": 0.09067508911871994,
+    "worst_estimate_mean": 0.2080973575351454
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.3,
+   "reviewer": "skeptic_d",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9849000000000001,
+    "p05": 0.96,
+    "p50": 0.99
+   },
+   "mean_error": 0.02778787828124566,
+   "share_within_0_10": 0.9578,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 1.0,
+   "contamination": {
+    "true_mean": 0.08292750217759547,
+    "pooled_estimate_mean": 0.12842309159282037,
+    "worst_estimate_mean": 0.8445808183394773
+   },
+   "gate": {
+    "open_share": 0.0,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": null,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.96
+  },
+  {
+   "kind": "D",
+   "scenario": "fallback",
+   "level": 0.3,
+   "reviewer": "tripwire_v1",
+   "audited": 100,
+   "cal_per_class": 8,
+   "cal_clean": 60,
+   "support": "real_guard_tested",
+   "comparison_only": false,
+   "truth": 0.3,
+   "n_bug": 30,
+   "banks": 200,
+   "splits_per_bank": 100,
+   "skipped_resplits": 0,
+   "cover_per_bank": {
+    "mean": 0.9993500000000001,
+    "p05": 1.0,
+    "p50": 1.0
+   },
+   "mean_error": 0.023410197467147367,
+   "share_within_0_10": 0.99955,
+   "bound_holds": {
+    "mean": 1.0,
+    "p05": 1.0
+   },
+   "worst_upper_median": 0.5598701376315163,
+   "contamination": {
+    "true_mean": 0.020266042435296328,
+    "pooled_estimate_mean": 0.06283119472611286,
+    "worst_estimate_mean": 0.1194468890022135
+   },
+   "gate": {
+    "open_share": 0.0011,
+    "open_with_true_contamination_above_tau": 0.0,
+    "true_contamination_when_open_mean": 0.05442279614077458,
+    "note": "8 calibration canaries per class is below 4.1's minimum (12): trust's gate figure only; a real gate says closed (correction 2 item 5)"
+   },
+   "cover_pass_mark": 0.97
+  }
+ ],
+ "sentinel": {
+  "settings": {
+   "runs": 20,
+   "buggy": 10,
+   "buggy_brackets": [
+    8,
+    12
+   ],
+   "recall": 0.77,
+   "specificity": 0.98,
+   "base_flip_beta": [
+    2,
+    20
+   ],
+   "campaign_fires_at": 6,
+   "report_fires_above": 3
+  },
+  "model": "relative drop, a drift flip and a base flip combined as 'or', exact over Beta(2, 20) (correction 2 item 7); brackets are 8 and 12 buggy runs",
+  "campaign_rule": {
+   "fires_at": 6,
+   "false_fire": 0.039653161604380927
+  },
+  "report_rule": {
+   "fires_above": 3,
+   "false_fire": 0.15645758328685155
+  },
+  "drifts": [
+   {
+    "drift": "recall 0.77 to 0.60 (the plan's drift size)",
+    "recall_after": 0.6,
+    "specificity_after": 0.98,
+    "campaign_rule_miss": {
+     "buggy_10": 0.8633882863775199,
+     "buggy_8": 0.8925348130684313,
+     "buggy_12": 0.8281455736317418
+    },
+    "written_2026_11_24": {
+     "miss": 0.88,
+     "brackets": [
+      0.86,
+      0.91
+     ]
+    },
+    "report_rule_miss_info": {
+     "buggy_10": 0.5760119505965138,
+     "buggy_8": 0.6415157107696582,
+     "buggy_12": 0.5090825531913722
+    }
+   },
+   {
+    "drift": "recall 0.77 to 0.30",
+    "recall_after": 0.3,
+    "specificity_after": 0.98,
+    "campaign_rule_miss": {
+     "buggy_10": 0.4011343741705251,
+     "buggy_8": 0.5814615589530407,
+     "buggy_12": 0.24785950258851724
+    },
+    "written_2026_11_24": {
+     "miss": 0.48,
+     "brackets": [
+      0.32,
+      0.65
+     ]
+    },
+    "report_rule_miss_info": {
+     "buggy_10": 0.09119700521896541,
+     "buggy_8": 0.1869978146594226,
+     "buggy_12": 0.04102769324393794
+    }
+   },
+   {
+    "drift": "passes everything (recall 0.77 to 0)",
+    "recall_after": 0.0,
+    "specificity_after": 0.98,
+    "campaign_rule_miss": {
+     "buggy_10": 0.02287071117962073,
+     "buggy_8": 0.118130713800212,
+     "buggy_12": 0.0034106430272877906
+    },
+    "written_2026_11_24": {
+     "miss": 0.06,
+     "brackets": [
+      0.02,
+      0.2
+     ]
+    },
+    "report_rule_miss_info": {
+     "buggy_10": 0.0006845693515201775,
+     "buggy_8": 0.006450331111577491,
+     "buggy_12": 6.376889444193794e-05
+    }
+   },
+   {
+    "drift": "specificity 0.98 to 0.90",
+    "recall_after": 0.77,
+    "specificity_after": 0.9,
+    "campaign_rule_miss": {
+     "buggy_10": 0.927171314970188,
+     "buggy_8": 0.9178407605629961,
+     "buggy_12": 0.9354875052120584
+    },
+    "written_2026_11_24": {
+     "miss": 0.94,
+     "brackets": [
+      0.93,
+      0.94
+     ]
+    },
+    "report_rule_miss_info": {
+     "buggy_10": 0.7369119743411331,
+     "buggy_8": 0.7105801765388841,
+     "buggy_12": 0.7617076368186974
+    }
+   }
+  ],
+  "why_written_figures_differ": "the 2026-11-24 one-off script was not saved and its words left the drop (absolute or relative) and the flip combination open; these exact values replace them (correction 2 item 7); neither fire rule changes"
+ }
+}

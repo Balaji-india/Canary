@@ -37,3 +37,4 @@ canary/tripwires.py -text
 canary/trust.py -text
 eval/tripwires_test.py -text
 eval/tripwires_dev.py -text
+eval/results/rq4/power.json -text
