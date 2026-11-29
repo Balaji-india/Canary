@@ -508,14 +508,11 @@ Nothing in sections 1 to 12 changes except where an item says "replaces".
      epoch 1's calibration set for campaigns only if **at most 5 of the 20 differ** (the rule fires at 6 or more:
      `drift.limit(20, 1, 20, 0.05)`, baseline 1 change in 20 from the ceiling repeat pass). Decided before any RQ4
      repeat pass. Chance it fires with nothing changed: 0.040 (Beta-binomial(20, 2, 20)).
-   - **Written limit, the miss rate of the 6-or-more rule.** One-off computation of 2026-11-24 (sticky model: a
-     shared base flip rate drawn from Beta(2, 20); a drift flips a buggy run flagged at the opening with probability
-     equal to the recall drop, and a clean run with the specificity drop; 4.3's assumed recall 0.77 and specificity
-     0.98; 10 buggy runs of 20 expected, since `ceiling-ext` is 40 canaries of 80; range for 8 to 12 buggy in
-     brackets): the plan's drift size, recall 0.77 to 0.60: **missed 0.88** (0.86-0.91); recall to 0.30: 0.48
-     (0.32-0.65); passes everything: 0.06 (0.02-0.20); specificity 0.98 to 0.90: 0.94 (0.93-0.94). One comparison of
-     20 sees only large changes; partial drops are left to the identity check and to 4.3's charts.
-     `eval/rq4_power.py` recomputes these as tested code (item 5); the locked plan uses its values.
+   - **Written limit, the miss rate of the 6-or-more rule:** computed exactly in `eval/results/rq4/power.json`
+     (correction 2 item 7). (Replaced 2026-11-29 by correction 2 item 7, which states the model exactly, keeps the
+     2026-11-24 one-off figures for the record and says why they differ; the fire rules above are unchanged.) One
+     comparison of 20 sees only large changes; partial drops are left to the identity check and to 4.3's charts. The
+     locked plan copies the values from `power.json`.
 8. **A model change in the middle of the week (decision 1; replaces section 6's "If the provider changes the model
    mid-way").**
    - **Reviewer.** A reply whose server model differs from `skeptic_d-e1`'s is refused by the built identity check
@@ -587,7 +584,10 @@ Nothing in sections 1 to 12 changes except where an item says "replaces".
     - Row 10 changes no prompt text (`prompts.py`, `review_tasks.py`, `blinding.py`): the review-text hash, and so
       `skeptic_d`'s epoch identity, stays as it is, and the ceiling lock's rebuilt manifest keeps matching.
 12. **Build order and tests (decision 12).** One commit per part; new tests fast; `pytest -q` stays under 30 s (25.5
-    s on 2026-11-24), heavy tests marked slow. (B1) `eval/rq4_power.py` bank simulation and `power.json` (item 5).
+    s on 2026-11-24), heavy tests marked slow. (B1) `eval/rq4_power.py` bank simulation and `power.json` (item 5);
+    **done when** (correction 2 item 8): `python -m eval.rq4_power bank` writes `eval/results/rq4/power.json` with
+    every item-5 field; two runs with the same seed give identical bytes; both lock checks OK; `pytest -q` under 30 s;
+    `pytest -m slow` 0 failed.
     (B2) `canary/cli.py`: `--variants` with seed and target checks, the skipped labelled gate, the unlabelled gate
     with its dry mode, the collision check, the sentinel pass label and limit, `open-epoch`. (B3) student's window:
     dry gate, build `rq4-b09`, post-build gate, collision check, `tripwires record --batch rq4-b09 --write`,
@@ -760,3 +760,113 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
    - (B5): `review_order.json` in the lock and its rebuilt-bytes check.
    - (B6): `review_order.json` committed with the locked plan, its `.sha256` and its `.gitattributes` line.
    - `pytest -q` stays under 30 s.
+
+## 15. Amendment 3, correction 2 (2026-11-29, Opus, build-order row 10): B1 simulation inputs
+Written and committed before any B1 code, before `rq4-b09` exists and before any review of `rq4-bank-1`. The
+student's answers of 2026-11-29 to the eight open inputs of B1 (items 1-8), with two follow-up answers the same day
+(kind B's leftovers, item 3; the specificity case of the sentinel model, item 7). Written from the plans,
+`docs/plans/sims/rq4_bank_sim.py` and result files already analysed in 4.1 sitting 1
+(`eval/results/rq4_power/design_rerun.json`, `eval/results/ceiling/arm_L_breakdown.json`,
+`eval/results/tripwires/test_tripwire-test-1.json`); no sealed plan, `sealed.db`, per-run truth or result of
+`rq4-bank-1` or `rq4-b09` was read. Edited in place with it: section 13 item 7's written limit (now points to item 7
+here) and item 12's B1 entry (its "done when", item 8). Nothing else in sections 1 to 14 changes except where an item
+says "replaces".
+
+1. **Seed 1124** for the whole B1 simulation (settles: no seed was fixed for B1; `sims/rq4_bank_sim.py:89` used 1115
+   for the design run, and trap 8, lines 249-250, asks for a new seed). Checked before this was written: 1124 does
+   not appear as a number in `PROGRESS.md`, `docs/plans/**` (sims included), `config/*.yaml`, `eval/**` or any
+   `data/runs/*/config.yaml` (1196 files, text search; the four digits occur only inside longer decimals in three
+   result JSON files). One `numpy.random.SeedSequence(1124)` is spawned into one child per (kind, level, reviewer)
+   cell in a fixed order, so the result does not depend on the order or the number of worker processes.
+2. **Posterior draws 5000** per estimate (settles the disagreement between `sims/rq4_bank_sim.py:18`, 600, and
+   `mission_4_1_trust.md:64`, 5000), so the pass marks are computed the way `eval/rq4.py` will compute them. Banks
+   200 and re-splits 100 per bank are unchanged (lines 126 and 145; `sims/rq4_bank_sim.py:18`). Every estimate goes
+   through `trust.estimate_from_posteriors` (section 13 item 5). Tests may use small counts; the full run never
+   lowers them.
+3. **Kind B: layout, sizes, levels and leftovers** (settles line 61, trap 5 at lines 243-245 and the missing clean
+   count).
+   - **Layout.** A simulated bank's 360 runs are listed class-major (B01 obvious 10, B01 subtle 10, ..., B10 subtle
+     10, then the 160 clean runs) and run i sits on base i mod 18, for the 18 bases of `pool-3m.json` (only their
+     count is read): an even rotation, 20 runs per base. Per re-split, 9 of the 18 bases are drawn at random for the
+     audited half; the other 9 hold the calibration set. A re-split that cannot fill a set is skipped and counted
+     (trap 5).
+   - **Sizes and levels.** 60 audited runs, 8 calibration canaries per class and **60 clean calibration runs**, at
+     A's levels 0, 0.10, 0.30 and 0.50 (line 32; kind A's 0.20 is a comparison for kind C only, line 476).
+   - **Leftovers** (60 audited runs give 6 and 18 canaries at 0.10 and 0.30): one each to classes drawn at random
+     among **all 10**, B09 included (student, 2026-11-29), so kind B's mix stays matched in expectation.
+     `sims/rq4_bank_sim.py:52`'s rule (never B09) stays for kind C's B09 mixes.
+   - **A stated simulation limit.** The real base assignment is in the sealed plan and is not read, and the simulated
+     reviewer's rates do not depend on the base. So kind B's simulated marks show only the effect of its smaller sizes
+     and of the base-disjoint draw, not a reviewer that differs between experiments, which is what kind B tests on the
+     real bank. `power.json` says so.
+   - **Fit check, done before any code.** For every kind and level the audited and calibration runs fit inside the
+     bank (200 canaries, 20 per class; 160 clean) plus the top-up where the kind uses it. The tightest: A at 0.50 (17
+     of 20 per class), C's fallback at 0.20 (20 of 20 B09), D's fallback at 0.30 (10 of 10 B06 subtle) and level 0
+     of A and D (160 of 160 clean). Under the layout every half of 9 bases holds at least 9 canaries of each class and
+     79 clean runs, so kind B is never short; the count is still kept.
+4. **Rates on the 20-variant support; union B06 = 6 of 6** (settles the union's B06-obvious count, which
+   `design_rerun.json` does not store).
+   - **Derivation.** The union's counts on `real_guard_untested` in `design_rerun.json` (every class 6 of 6 except B06,
+     subtle only, 3 of 3, and B09, 1 of 6), plus x of the 3 B06-obvious runs of arm L (`arm_L_breakdown.json`), put
+     through 4.1 sitting 1's own arithmetic (posterior means, uniform mix, `se_true @ mix`), reproduce the stored
+     `se_mix` of `union_hidden_truth` (0.8125, stored as the float 0.8125000000000001) for x = 3 only; x = 0, 1 and 2
+     give 0.775, 0.7875 and 0.8. The same arithmetic on `skeptic_d`'s per-variant counts (`arm_L_breakdown.json`, B06
+     0 of 6) reproduces the stored `skeptic_d_hidden_truth` value exactly (a parity check). `power.json` records both
+     checks, and `eval/rq4_power.py bank` refuses to run if either fails.
+   - **Tripwires** on the 20-variant support: per class `any_flag` of `test_tripwire-test-1.json` (B06 20 of 20, B06
+     obvious through rule L1) and its headline specificity 159 of 160, as 4.1 sitting 1 read them.
+   - **Which support.** Kinds A to C use the 20-variant rates (lines 71-72); kind D uses the `real_guard_tested` rates
+     of `design_rerun.json` (17 variants, line 77). In every kind a simulated bank's true recall of a class is the
+     posterior mean Beta(1 + caught, 1 + missed) of the measured counts (`design_rerun.json`, `settings.true_rate`),
+     shared by the class's variants.
+5. **Kind D: leftovers and calibration** (settles line 77's "evenly from the 17 supported variants"). Each variant
+   gets floor(n / 17) audited canaries and the rest go one each to variants drawn at random: `sims/rq4_bank_sim.py:52`'s
+   rule per variant (D's support has no B09, so all 17 can draw). Calibration: 12 per supported class with the top-up,
+   8 in the fallback (section 13 item 4), drawn at random from the class's supported variants, and 60 clean runs (line
+   29). **Said plainly (challenge):** the fallback's 8 per class is below 4.1's minimum calibration (12 per supported
+   class, `mission_4_1_trust.md:188`), so a real gate would say "closed" there; kind D's gate measure in the fallback
+   is `trust.estimate`'s gate figure only (section 13 item 6) and is labelled so.
+6. **The 0.97 cap** (lines 160-161) applies to kinds A, B and D: each cover pass mark is min(0.97, the 5th percentile
+   across banks). Kind C keeps its relational marks (line 132). The mean-error mark (within 0.05, line 131) and the
+   gate mark (at most 10%, line 133) are fixed and are not simulated.
+7. **The sentinel miss model, exactly (replaces the model and figures of section 13 item 7's "Written limit").**
+   - **Model.** 20 runs, 10 of them buggy (8 and 12 in brackets), since `ceiling-ext` is 40 canaries of 80. A base
+     flip rate r, shared by the 20 runs, is drawn from Beta(2, 20) (baseline 1 change in 20). At the opening a buggy run
+     is flagged with probability 0.77 and a clean run passed with probability 0.98 (4.3's assumed rates). Given r the
+     runs are independent, and at the closing a run differs from its opening verdict with probability r, except that a
+     drift also flips a buggy run flagged at the opening with probability d = (recall before - recall after) / recall
+     before, and a clean run passed at the opening with probability (specificity before - specificity after) /
+     specificity before (the same relative reading, student 2026-11-29). A drift flip and a base flip combine as "or":
+     1 - (1 - r)(1 - d). The count of differences is integrated over Beta(2, 20) by adaptive quadrature, exact to
+     numerical precision (no repetitions, no seed).
+   - **Drift sizes:** recall 0.77 to 0.60 (the plan's size), to 0.30, to 0 (passes everything), and specificity 0.98
+     to 0.90.
+   - **The fire rules do not change.** The campaign rule fires at 6 or more of 20 (`drift.limit(20, 1, 20, 0.05)`;
+     false fire 0.040, Beta-binomial(20, 2, 20)); the RQ4 report rule at more than 3 of 20.
+   - **In `power.json`:** the exact miss rate of the 6-or-more rule at each drift size, with the brackets, beside the
+     2026-11-24 written figures, 0.88 (0.86-0.91), 0.48 (0.32-0.65), 0.06 (0.02-0.20) and 0.94 (0.93-0.94); the
+     false-fire rate of both rules; and the more-than-3 rule's miss rates, for information.
+   - **Why they differ.** The 2026-11-24 one-off script was not saved, and its words leave open whether the drop is
+     absolute or relative and how a drift flip combines with a base flip; none of four exact readings reproduced all
+     four figures (checked 2026-11-29 before this correction). The values in `power.json` are the ones the locked plan
+     uses (section 13 item 11); a difference from the written figures changes neither rule.
+8. **B1 done when** (added to section 13 item 12): `python -m eval.rq4_power bank` writes
+   `eval/results/rq4/power.json` with every item-5 field; two runs with the same seed give identical bytes; both lock
+   checks OK; `pytest -q` under 30 s; `pytest -m slow` 0 failed.
+9. **What `power.json` holds** (section 13 item 5, made exact): the seed, draws, banks and re-splits; every input
+   with the plan line that fixes it; per kind, level and reviewer (union, `skeptic_d`, tripwires): cover per bank
+   (mean and 5th percentile across banks), the cover pass mark (item 6), the mean error of the pooled estimate and
+   its share within 0.10, how often the worst-class bound holds (mean and 5th percentile across banks) and its median
+   upper end, the share of re-splits where the gate opens with true contamination above tau 0.10 (line 494) and the
+   true contamination when it opens, and the skipped re-splits; kind A at 0.20 (comparison only); kinds C and D with
+   the top-up and in the section 13 item 4 fallback (the fallback cover); the B06 checks (item 4); the kind B layout
+   limit (item 3); the sentinel numbers (item 7). It holds no time stamp and no run time, so the same seed gives the
+   same bytes. Its rows are simulated expectations, not results: kind C's registered prediction is judged on the real
+   bank only.
+10. **Checked against amendment 3, correction 1, `mission_4_1_trust.md` and `sims/rq4_bank_sim.py`; unchanged:**
+    section 13 item 4's kinds, draws and fallback; correction 1 (review order only; B1 reads and changes no order);
+    4.1's estimator, its 90th-percentile gate figure and its minimum calibration; `rq4_bank_sim.py`'s banks,
+    re-splits, B09 shares and its leftover rule for kind C. Only its seed (item 1), its draws (item 2) and its
+    estimator (section 13 item 5) are replaced. `eval/rq4_power.py`'s design re-run of 4.1 sitting 1
+    (`python -m eval.rq4_power`, which reads the ledger and the sealed table through `canary.trust`) is kept as it is
+    and is not run in B1; the bank simulation is a new `bank` subcommand that opens no ledger and no sealed table.
