@@ -18,8 +18,8 @@ from pathlib import Path
 
 import yaml
 
-from canary import (codegen, config, controls, datasets, ledger, llm, mixer, prereg, sandbox, scientist, sealed,
-                    skeptic, trust)
+from canary import (codegen, config, controls, datasets, ledger, llm, mixer, padding, prereg, sandbox, scientist,
+                    sealed, skeptic, trust)
 from canary.saboteur import classes as bug_classes
 from canary.saboteur import impact, transforms
 
@@ -539,7 +539,11 @@ def run_without_audit(client: llm.LLM, plan: dict, led: ledger.Ledger, table: se
         mixer._log(log_path, f"batch {batch}: run {number}/{len(waiting)} {'done' if ran else 'SKIPPED, no base fits'} "
                              f"in {seconds:.1f} s")
     check = None
-    if plan.get("length_match"):
+    if plan.get("variants_only"):
+        # Amendment 3 item 2: with no clean run the labelled gate would fail closed, so it is skipped and said so.
+        mixer._log(log_path, f"batch {batch}: labelled length gate skipped (variants-only plan: no clean run, so it "
+                             f"would fail closed); its gate is the unlabelled one of amendment 3 item 3 (b)")
+    elif plan.get("length_match"):
         check = mixer.batch_length_check(client, led, table, batch, plan.get("role", skeptic.DEFAULT_ROLE), runs_dir)
         (plans_dir / f"{batch}.length_check.json").write_text(json.dumps(check, indent=1), encoding="utf-8")
         mixer._log(log_path, f"batch {batch}: length gate {'passed' if check['passes'] else 'FAILED'} "
@@ -574,6 +578,11 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
     scientist.seal_unsealed_runs_as_real(led, table)
     path = mixer.plan_path(args.batch)
+    if getattr(args, "variants", None):
+        return calibrate_variants(args, client, led, table, path)
+    if args.batch == RQ4_B09_BATCH and not args.resume:
+        print(f"Refused: {RQ4_B09_BATCH} is planned only with --variants (amendment 3 item 2).")
+        return 2
     if args.resume:
         if not path.exists():
             print(f"Batch {args.batch} has no plan to resume.")
@@ -617,6 +626,9 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
             print(f"Batch {args.batch} was planned {'without' if plan.get('no_audit') else 'with'} audits; resume it "
                   f"the same way ({'with' if plan.get('no_audit') else 'without'} --no-audit).")
             return 2
+        if plan.get("variants_only"):
+            print(f"Ledger length now: {_ledger_length(led)} (a resume: the length before the build is the one "
+                  f"printed when the batch was planned).")
         outcome = run_without_audit(client, plan, led, table)
         check = outcome["length_check"]
         print(f"Batch {args.batch}: {outcome['ran']} runs done, {outcome['skipped']} skipped, nothing audited.")
@@ -624,6 +636,11 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
             print(f"Length gate {'PASSED' if check['passes'] else 'FAILED'}: {mixer.gate_text(check)}.")
             if not check["passes"]:
                 return 1
+        if plan.get("variants_only"):
+            print("Labelled length gate skipped (variants-only plan). Next (section 16 item 4, amendment 3 item 3 "
+                  "(b)): python -m canary.cli b09-gate --after <the length printed before the build>, then "
+                  "python -m canary.cli seed-collision --after <the same length>.")
+            return 0
         print(f"Review it later with: python -m canary.cli reaudit --batch {args.batch} --role <role>")
         return 0
     report = mixer.run_batch(client, plan, led, table)
@@ -631,6 +648,291 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
         print(f"Stopped: {report.stopped} Fix that, then run: python -m canary.cli calibrate --batch {args.batch} --resume")
         return 1
     print(f"Batch {args.batch} finished. Results: python -m eval.rq1 --batch {args.batch}")
+    return 0
+
+
+# ---- Mission 4.2 row 10 (B2): rq4-b09, its gates and the RQ4 review order ------------------------------------------
+# docs/plans/mission_4_2_hidden_truth.md sections 13-16. Rule (amendment 3 item 1): none of this reads
+# data/sealed_plans/* or data/sealed.db. `calibrate --variants` writes its plan through calibrate's existing path, as
+# every batch does. Batch membership comes from ledger ranges (amendment 3 item 3 (b), section 16 item 6).
+
+RQ4_BANK_BATCH = "rq4-bank-1"
+RQ4_B09_BATCH = "rq4-b09"
+RQ4_BATCHES = (RQ4_BANK_BATCH, RQ4_B09_BATCH)
+RQ4_B09_SEED = 1123  # amendment 3 item 2: not the bank's 1122, whose slots would get the same clone seeds and padding
+RQ4_B09_POOL = config.DATA_DIR / "calibration" / "pool-3m.json"
+RQ4_B09_ROLE = "skeptic_d"
+RQ4_B09_VARIANTS = {("B06", "subtle"): 10, ("B09", "obvious"): 15, ("B09", "subtle"): 15}
+RQ4_B09_TARGET = {"lines": 112, "chars": 6155}  # amendment 3 item 3 (a): the bank's own target
+RQ4_BANK_SEQ = (3593, 4672)  # the bank's ran entries lie in this ledger range (amendment 3 item 3 (b))
+RQ4_BANK_RUNS = 360
+RQ4_B09_RUNS = 40
+RQ4_RESULTS_DIR = config.ROOT / "eval" / "results" / "rq4"
+
+
+class Rq4Refusal(RuntimeError):
+    """An RQ4 command refuses: a count, a file or an argument is not what the plan fixes. Messages carry counts only."""
+
+
+def _ledger_length(led: ledger.Ledger) -> int:
+    entries = led.entries()
+    return entries[-1].seq if entries else 0
+
+
+def parse_variants(text: str) -> dict[tuple[str, str], int]:
+    """`B06:subtle=10,B09:obvious=15` as {(bug, tier): count}. An unknown variant, a variant given twice or a count that
+    is not a positive whole number raises ValueError."""
+    cells: dict[tuple[str, str], int] = {}
+    for part in text.split(","):
+        name, _, count = part.strip().partition("=")
+        bug, _, tier = name.partition(":")
+        key = (bug.strip(), tier.strip())
+        if key not in transforms.TRANSFORMS:
+            raise ValueError(f"unknown variant {name.strip()!r} (write it as B06:subtle=10)")
+        if key in cells:
+            raise ValueError(f"{name.strip()} is given twice")
+        if not count.strip().isdigit() or int(count) < 1:
+            raise ValueError(f"{name.strip()}: the count must be a positive whole number")
+        cells[key] = int(count)
+    return cells
+
+
+def plan_variants(batch: str, variants: dict[tuple[str, str], int], pool: dict, seed: int, role: str) -> dict:
+    """The variants-only planner (amendment 3 item 2; correction 1 item 1): canary slots of the given variants only.
+
+    `mixer.plan_batch` plans every variant and mixer.py is frozen, so its steps are repeated here for canary cells,
+    with ONE generator, random.Random(seed), used in plan_batch's order: each cell's usable bases (exactly those
+    `mixer._usable` accepts) shuffled once at the cell's first slot, in plan_batch's variant order (sorted TRANSFORMS),
+    then rotated one place per slot (mixer.py:178-192); then the slot shuffle (mixer.py:193); then the numbering
+    (:194-195). Without the slot shuffle one variant could fill the first or last stretch of the review order. There
+    is no clean slot, so no decoy is drawn (decoy_assignment has its own generator and is not called). The target is
+    the batch target of all the pool's bases, as plan_batch computes it, so a slot's padder is `mixer._padder`'s.
+    """
+    rng = random.Random(seed)
+    bases = pool["bases"]
+    order = [v for v in sorted(transforms.TRANSFORMS) if v in variants]
+    wanted = [(sealed.CANARY_MEASURE, bug, tier) for bug, tier in order for _ in range(variants[(bug, tier)])]
+    usable_cache: dict[tuple, list[int]] = {}
+    turn: dict[tuple, int] = {}
+    slots = []
+    for run_type, bug, tier in wanted:
+        key = (run_type, bug, tier, None)
+        if key not in usable_cache:
+            usable_cache[key] = [i for i, base in enumerate(bases) if mixer._usable(run_type, bug, tier, base)]
+            if not usable_cache[key]:
+                raise mixer.MixerError(f"no base in the pool fits {run_type} {bug} {tier}")
+            rng.shuffle(usable_cache[key])
+        usable = usable_cache[key]
+        start = turn.get(key, 0)
+        turn[key] = start + 1
+        slots.append({"run_type": run_type, "bug_id": bug, "tier": tier,
+                      "candidates": [usable[(start + offset) % len(usable)] for offset in range(len(usable))]})
+    rng.shuffle(slots)
+    for number, slot in enumerate(slots):
+        slot["slot"] = number
+    plan = {"batch": batch, "seed": seed, "runs": len(slots),
+            "split": {sealed.CANARY_MEASURE: len(slots), sealed.CONTROL: 0, sealed.SHAM: 0}, "bases": bases,
+            "slots": slots, "length_match": True, "role": role, "decoys": True,  # as plan_batch's default (inert here)
+            "variants_only": True, "variants": [[bug, tier, variants[(bug, tier)]] for bug, tier in order]}
+    target = padding.batch_target([prereg.to_run_config(b["prereg"]) for b in bases])
+    plan["length_target"] = {"lines": target.lines, "chars": target.chars}
+    return plan
+
+
+def rq4_b09_plan() -> dict:
+    """rq4-b09's plan in memory, exactly as `calibrate --variants` builds it; refuses a human-queue base (amendment 1
+    item 6) and a target other than the bank's 112 lines and 6155 characters (amendment 3 item 3 (a))."""
+    pool = json.loads(RQ4_B09_POOL.read_text(encoding="utf-8"))
+    queued = human_queue_bases(pool)
+    if queued:
+        raise Rq4Refusal(f"{len(queued)} base(s) of the pool have a human-queue guard result (amendment 1 item 6)")
+    plan = plan_variants(RQ4_B09_BATCH, RQ4_B09_VARIANTS, pool, RQ4_B09_SEED, RQ4_B09_ROLE)
+    if plan["length_target"] != RQ4_B09_TARGET:
+        raise Rq4Refusal(f"the pool's length target is {plan['length_target']['lines']} lines and "
+                         f"{plan['length_target']['chars']} characters, not the bank's {RQ4_B09_TARGET['lines']} and "
+                         f"{RQ4_B09_TARGET['chars']} (amendment 3 item 3 (a))")
+    plan["no_audit"] = True
+    return plan
+
+
+# ---- the seed collision check (amendment 3 item 2; section 16 item 4) ----
+
+def seeds_of_config_text(text: str) -> tuple[int, ...]:
+    """The `seeds` list of a run's config.yaml, read from its text without parsing any other field.
+
+    codegen.prepare_run writes the file with yaml.safe_dump(sort_keys=False): a top-level line `seeds:` followed by
+    one `- <int>` line per seed. Anything else raises ValueError (fail closed): no YAML parser runs, so no other field
+    (metric or control.params can carry a planted bug) is ever read into a value.
+    """
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip() == "seeds:"]
+    if len(starts) != 1:
+        raise ValueError("no single top-level seeds block")
+    seeds = []
+    for line in lines[starts[0] + 1:]:
+        if not line.startswith("- "):
+            break
+        value = line[2:].strip()
+        if not value.isdigit():
+            raise ValueError("a seed is not a whole number")
+        seeds.append(int(value))
+    if not seeds:
+        raise ValueError("an empty seeds block")
+    return tuple(seeds)
+
+
+def run_seed_lists(runs_dir: Path, skip: frozenset[str] = frozenset()) -> tuple[set[tuple[int, ...]], int]:
+    """(seed lists, files read) of every `<runs_dir>/*/config.yaml` except the run folders named in `skip`."""
+    lists, files = set(), 0
+    for path in sorted(runs_dir.glob(f"*/{codegen.CONFIG_NAME}")):
+        if path.parent.name in skip:
+            continue
+        lists.add(seeds_of_config_text(path.read_text(encoding="utf-8")))
+        files += 1
+    return lists, files
+
+
+def planned_seed_lists(plan: dict) -> list[tuple[int, ...]]:
+    """Every seed list the build could use: each slot's every candidate attempt, drawn as mixer._run_slot draws it
+    (random.Random(f"{seed}:{slot}:{attempt}") into controls.clone_config, whose first draw is the seeds)."""
+    lists = []
+    for slot in plan["slots"]:
+        for attempt, index in enumerate(slot["candidates"]):
+            rng = random.Random(f"{plan['seed']}:{slot['slot']}:{attempt}")
+            clone = controls.clone_config(prereg.to_run_config(plan["bases"][index]["prereg"]), rng)
+            lists.append(tuple(clone["seeds"]))
+    return lists
+
+
+def rq4_bank_entries(led: ledger.Ledger, seq: tuple[int, int] = RQ4_BANK_SEQ,
+                     expected: int = RQ4_BANK_RUNS) -> list[ledger.Entry]:
+    """The bank's ran entries, in ledger order: those at seq[0]..seq[1]; refused unless exactly `expected`."""
+    found = [e for e in led.entries(ledger.RAN) if seq[0] <= e.seq <= seq[1]]
+    if len(found) != expected:
+        raise Rq4Refusal(f"{len(found)} ran entries at ledger seq {seq[0]}-{seq[1]}, not exactly {expected}")
+    return found
+
+
+def rq4_b09_entries(led: ledger.Ledger, after: int, expected: int = RQ4_B09_RUNS,
+                    bank_last: int = RQ4_BANK_SEQ[1]) -> list[ledger.Entry]:
+    """rq4-b09's ran entries, in ledger order: those after ledger length `after` (printed before its build);
+    refused unless exactly `expected` (section 16 item 6)."""
+    if after < bank_last:
+        raise Rq4Refusal(f"--after {after} lies inside the bank's ledger range (it ends at {bank_last})")
+    found = [e for e in led.entries(ledger.RAN) if e.seq > after]
+    if len(found) != expected:
+        raise Rq4Refusal(f"{len(found)} ran entries follow ledger length {after}, not exactly {expected}")
+    return found
+
+
+def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = None, runs_dir: Path | None = None) -> int:
+    """No rq4-b09 seed list may equal a seed list of another run (amendment 3 item 2; section 16 item 4). Counts only.
+
+    `--dry` (before the build): every planned slot and every fallback attempt of the in-memory plan; a match means stop
+    before the build, nothing built or written. `--after N` (after it): rq4-b09's 40 run configs against every other
+    data/runs/*/config.yaml; a match means rq4-b09 is dropped as a whole (kinds C and D use the bank-only fallback).
+    Reads only the seeds block of each config.yaml; never the sealed plans or the sealed table.
+    """
+    runs_dir = runs_dir or sandbox.RUNS_DIR
+    if args.dry == (args.after is not None):
+        print("Give --dry (before the build) or --after N (after it, N = the ledger length printed before the build).")
+        return 2
+    try:
+        if args.dry:
+            lists = planned_seed_lists(rq4_b09_plan())
+            label, skip = "planned seed lists (every slot, every attempt)", frozenset()
+        else:
+            entries = rq4_b09_entries(led or ledger.Ledger(), args.after)
+            ids = [e.payload["run_id"] for e in entries]
+            lists = [seeds_of_config_text((runs_dir / r / codegen.CONFIG_NAME).read_text(encoding="utf-8")) for r in ids]
+            label, skip = f"{RQ4_B09_BATCH} run configs", frozenset(ids)
+        others, files = run_seed_lists(runs_dir, skip)
+    except (Rq4Refusal, mixer.MixerError) as exc:
+        print(f"Refused: {exc}. Nothing checked.")
+        return 2
+    except (OSError, ValueError):
+        print("Refused: a config.yaml is missing, unreadable or has no seeds block in the expected form. Nothing checked.")
+        return 2
+    matches = sum(seeds in others for seeds in lists)
+    when = "Pre-build" if args.dry else "Post-build"
+    print(f"{when} seed collision check: {len(lists)} {label} against {len(others)} distinct seed lists in {files} "
+          f"other config.yaml files: {matches} match(es).")
+    if not matches:
+        print(f"{when} seed collision check: PASSED.")
+        return 0
+    if args.dry:
+        print("FAILED: stop before the build; nothing is built or written (section 16 item 4, as a dry fail).")
+    else:
+        print(f"FAILED: {RQ4_B09_BATCH} is dropped as a whole; kinds C and D use the section 13 item 4 bank-only "
+              f"fallback (section 16 item 4). Next: python -m canary.cli review-order --write --after {args.after} "
+              f"--b09-excluded")
+    return 1
+
+
+def calibrate_variants(args: argparse.Namespace, client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable,
+                       path: Path) -> int:
+    """`calibrate --variants`: plan and build rq4-b09, and nothing else (amendment 3 item 2; sections 14 and 16).
+
+    Every argument the plan fixes is checked before anything is planned or written: the batch name, the composition,
+    seed 1123, pool-3m.json, role skeptic_d and --no-audit; then the human-queue refusal and the 112 / 6155 target
+    (rq4_b09_plan), then the pre-build seed collision check. Only then is the plan written, the ledger length printed
+    (section 16 item 6: the gate, the post-build collision check and review-order take it as --after N) and the slots
+    run through `run_without_audit`, which skips the labelled gate for a variants-only plan.
+    """
+    problems, variants = [], None
+    try:
+        variants = parse_variants(args.variants)
+    except ValueError as exc:
+        problems.append(f"--variants: {exc}")
+    if args.batch != RQ4_B09_BATCH:
+        problems.append(f"--variants is only for batch {RQ4_B09_BATCH}; another variants-only batch needs its own amendment")
+    if args.resume:
+        problems.append("--variants plans a new batch; resume with --resume --no-audit and without --variants")
+    if variants is not None and variants != RQ4_B09_VARIANTS:
+        problems.append("the composition must be B06:subtle=10,B09:obvious=15,B09:subtle=15 (amendment 3 item 2)")
+    if args.seed != RQ4_B09_SEED:
+        problems.append(f"--seed must be {RQ4_B09_SEED} (amendment 3 item 2)")
+    if not args.pool or Path(args.pool).resolve() != RQ4_B09_POOL.resolve():
+        problems.append("--pool must be data/calibration/pool-3m.json (amendment 3 item 2)")
+    if args.role != RQ4_B09_ROLE:
+        problems.append(f"--role must be {RQ4_B09_ROLE} (amendment 3 item 2)")
+    if not args.no_audit:
+        problems.append("--no-audit is required (amendment 3 item 2)")
+    if args.runs not in (None, sum(RQ4_B09_VARIANTS.values())):
+        problems.append(f"--runs, if given, must be {sum(RQ4_B09_VARIANTS.values())}")
+    if path.exists():
+        problems.append(f"batch {args.batch} already exists; resume it with --resume --no-audit")
+    for problem in problems:
+        print(f"[REFUSED] {problem}")
+    if problems:
+        print("Nothing planned or written.")
+        return 2
+    try:
+        plan = rq4_b09_plan()
+        planned = planned_seed_lists(plan)
+        others, files = run_seed_lists(sandbox.RUNS_DIR)
+    except (Rq4Refusal, mixer.MixerError) as exc:
+        print(f"Refused: {exc}. Nothing planned or written.")
+        return 2
+    except (OSError, ValueError):
+        print("Refused: a config.yaml is missing, unreadable or has no seeds block in the expected form. Nothing planned "
+              "or written.")
+        return 2
+    matches = sum(seeds in others for seeds in planned)
+    print(f"Pre-build seed collision check: {len(planned)} planned seed lists against {len(others)} distinct seed lists "
+          f"in {files} config.yaml files: {matches} match(es).")
+    if matches:
+        print("FAILED: stop before the build; nothing is built or written (section 16 item 4).")
+        return 1
+    plan["pool"] = str(args.pool)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(plan, indent=1), encoding="utf-8")
+    print(f"Ledger length before the build: {_ledger_length(led)} (record it in PROGRESS.md; the gate, the post-build "
+          f"collision check and review-order take it as --after N)")
+    outcome = run_without_audit(client, plan, led, table)
+    print(f"Batch {args.batch}: {outcome['ran']} runs done, {outcome['skipped']} skipped, nothing audited. Labelled "
+          f"length gate skipped (variants-only plan). Next: python -m canary.cli b09-gate --after <N>, then "
+          f"python -m canary.cli seed-collision --after <N>.")
     return 0
 
 
@@ -1096,7 +1398,14 @@ def main(argv: list[str] | None = None) -> int:
     calibrate_parser.add_argument("--role", default=skeptic.DEFAULT_ROLE, help="the reviewer role that audits the batch")
     calibrate_parser.add_argument("--no-audit", action="store_true",
                                   help="run the slots and the length gate only; review later with reaudit (ceiling-ext)")
+    calibrate_parser.add_argument("--variants", help="rq4-b09 only (Mission 4.2 amendment 3 item 2): canary slots of "
+                                                     "these variants only, e.g. B06:subtle=10,B09:obvious=15,B09:subtle=15")
     calibrate_parser.set_defaults(func=cmd_calibrate)
+    collision_parser = sub.add_parser("seed-collision", help="rq4-b09's seed lists against every other run's "
+                                                             "(section 16 item 4; counts only)")
+    collision_parser.add_argument("--dry", action="store_true", help="before the build: every planned slot and attempt")
+    collision_parser.add_argument("--after", type=int, help="after the build: the ledger length printed before it")
+    collision_parser.set_defaults(func=cmd_seed_collision)
     pool_parser = sub.add_parser("build-pool", help="ask the Scientist for a new pool of bases over the fixed grid")
     pool_parser.add_argument("--out", required=True, help="new pool file, e.g. data/calibration/pool-2.json")
     pool_parser.add_argument("--avoid", action="append",

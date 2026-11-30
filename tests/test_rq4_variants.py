@@ -1,0 +1,265 @@
+"""Row 10 B2 part 1: `calibrate --variants` (the rq4-b09 planner) and the seed collision check.
+
+docs/plans/mission_4_2_hidden_truth.md section 13 items 2 and 3 (a), section 14 item 1, section 16 items 4 and 6.
+The planner runs for real on the fake pool of tests/test_mixer.py; nothing runs an experiment or a model.
+"""
+import argparse
+import copy
+import hashlib
+import json
+import random
+
+import pytest
+import yaml
+
+from canary import cli, mixer, padding, prereg, sealed
+from canary.saboteur.transforms import TRANSFORMS
+from tests.rq4_fakes import FakeLedger, no_sealed_reads  # noqa: F401 (a fixture)
+from tests.test_mixer import POOL
+
+CELLS = [("B06", "subtle"), ("B09", "obvious"), ("B09", "subtle")]
+
+
+@pytest.fixture(scope="module")
+def planned():
+    return cli.plan_variants("rq4-b09", cli.RQ4_B09_VARIANTS, POOL, 1123, "skeptic_d")
+
+
+def fixed_pool():
+    """POOL with fixed seeds: lock() draws fresh seeds, and they reach the plan's bases and its length target."""
+    pool = copy.deepcopy(POOL)
+    for number, base in enumerate(pool["bases"]):
+        base["prereg"]["seeds"] = [11 + number, 222 + number, 3333 + number]
+    return pool
+
+
+def test_parse_variants_reads_the_composition_and_refuses_bad_text():
+    assert cli.parse_variants("B06:subtle=10,B09:obvious=15, B09:subtle=15") == cli.RQ4_B09_VARIANTS
+    for bad in ("B11:subtle=1", "B06:subtle=0", "B06:subtle=x", "B06:subtle=1,B06:subtle=2", "B06=3"):
+        with pytest.raises(ValueError):
+            cli.parse_variants(bad)
+
+
+def test_the_same_seed_gives_the_same_plan_and_another_seed_another(planned):
+    again = cli.plan_variants("rq4-b09", cli.RQ4_B09_VARIANTS, POOL, 1123, "skeptic_d")
+    assert again["slots"] == planned["slots"]
+    assert cli.plan_variants("rq4-b09", cli.RQ4_B09_VARIANTS, POOL, 1122, "skeptic_d")["slots"] != planned["slots"]
+    cells = [(s["bug_id"], s["tier"]) for s in planned["slots"]]
+    assert {c: cells.count(c) for c in set(cells)} == cli.RQ4_B09_VARIANTS
+    assert [s["slot"] for s in planned["slots"]] == list(range(40))
+    assert all(s["run_type"] == sealed.CANARY_MEASURE and "decoy" not in s for s in planned["slots"])
+    assert planned["variants_only"] and planned["split"] == {sealed.CANARY_MEASURE: 40, sealed.CONTROL: 0,
+                                                             sealed.SHAM: 0}
+
+
+def test_the_slot_order_is_not_grouped_by_variant(planned):
+    cells = [(s["bug_id"], s["tier"]) for s in planned["slots"]]
+    changes = sum(a != b for a, b in zip(cells, cells[1:]))
+    assert changes > len(CELLS) - 1  # grouped by variant would change exactly twice
+    assert len(set(cells[:10])) > 1 and len(set(cells[-10:])) > 1  # B06 subtle does not fill a block
+
+
+def test_the_planner_equals_a_hand_run_of_plan_batchs_steps(planned):
+    """One generator, in plan_batch's order: each cell's usable bases shuffled once, rotated per slot, then the slot
+    shuffle, then numbering (correction 1 item 1; canary/mixer.py:164, 178-195)."""
+    rng = random.Random(1123)
+    slots = []
+    for bug, tier in CELLS:  # sorted(TRANSFORMS) order of the three cells
+        usable = [i for i, base in enumerate(POOL["bases"]) if mixer._usable(sealed.CANARY_MEASURE, bug, tier, base)]
+        rng.shuffle(usable)
+        for k in range(cli.RQ4_B09_VARIANTS[(bug, tier)]):
+            slots.append({"run_type": sealed.CANARY_MEASURE, "bug_id": bug, "tier": tier,
+                          "candidates": [usable[(k + o) % len(usable)] for o in range(len(usable))]})
+    rng.shuffle(slots)
+    for number, slot in enumerate(slots):
+        slot["slot"] = number
+    assert planned["slots"] == slots
+    assert [c for c in sorted(TRANSFORMS) if c in cli.RQ4_B09_VARIANTS] == CELLS
+
+
+def test_every_slot_has_exactly_the_bases_mixer_usable_accepts_in_rotation(planned):
+    """Amendment 3 item 3 (a): built exactly like the bank."""
+    for bug, tier in CELLS:
+        usable = {i for i, base in enumerate(POOL["bases"]) if mixer._usable(sealed.CANARY_MEASURE, bug, tier, base)}
+        lists = [s["candidates"] for s in planned["slots"] if (s["bug_id"], s["tier"]) == (bug, tier)]
+        assert all(set(c) == usable and len(c) == len(usable) for c in lists)
+        firsts = sorted(c[0] for c in lists)
+        assert {firsts.count(i) for i in usable} <= {len(lists) // len(usable), -(-len(lists) // len(usable))}
+
+
+def test_the_padder_is_mixers_with_the_plans_seed_and_target(planned):
+    target = padding.batch_target([prereg.to_run_config(b["prereg"]) for b in POOL["bases"]])
+    assert planned["length_match"] and planned["length_target"] == {"lines": target.lines, "chars": target.chars}
+    slot = planned["slots"][7]
+    padder = mixer._padder(planned, slot, 1)
+    assert (padder.target.lines, padder.target.chars) == (target.lines, target.chars)
+    assert padder.rng.random() == random.Random(f"1123:{slot['slot']}:1:pad").random()
+
+
+def test_slots_run_through_execute_slot_unchanged_and_the_labelled_gate_is_skipped(planned, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(mixer, "execute_slot", lambda slot, plan, led, table, runs, twins: seen.append(
+        (slot["slot"], plan is planned)) or True)
+    monkeypatch.setattr(mixer, "batch_length_check", lambda *a, **k: pytest.fail("labelled gate ran"))
+    table = type("T", (), {"all": lambda self: []})()
+    log = tmp_path / "campaign.log"
+    outcome = cli.run_without_audit(None, planned, FakeLedger(), table, tmp_path / "runs", tmp_path / "twins",
+                                    tmp_path / "plans", log)
+    assert seen == [(n, True) for n in range(40)] and outcome == {"ran": 40, "skipped": 0, "length_check": None}
+    assert "labelled length gate skipped (variants-only plan" in log.read_text(encoding="utf-8")
+
+
+def test_plan_batchs_default_output_stays_byte_identical():
+    """Amendment 3 item 3 (a): mixer.plan_batch is not changed. Golden SHA-256 taken at row 10 B2 (2026-11-30)."""
+    plan = mixer.plan_batch("b", 30, fixed_pool(), 1)
+    digest = hashlib.sha256(json.dumps(plan, indent=1).encode("utf-8")).hexdigest()
+    assert digest == "ebd5f1a9080b7c5b098d6b1044ce898f0f504913e425d102eedf34a5590c3d46"
+
+
+@pytest.mark.slow  # reads data/calibration/pool-3m.json (18 bases): about 0.3 s
+def test_the_real_pool_gives_the_banks_target_and_the_composition():
+    plan = cli.rq4_b09_plan()
+    assert plan["length_target"] == {"lines": 112, "chars": 6155} and plan["seed"] == 1123 and plan["no_audit"]
+    cells = [(s["bug_id"], s["tier"]) for s in plan["slots"]]
+    assert {c: cells.count(c) for c in set(cells)} == cli.RQ4_B09_VARIANTS and plan["role"] == "skeptic_d"
+
+
+# ---- calibrate --variants --------------------------------------------------------------------------------------
+
+def variants_args(**changes):
+    args = dict(batch="rq4-b09", runs=None, resume=False, pool="pool.json", role="skeptic_d", seed=1123,
+                no_audit=True, variants="B06:subtle=10,B09:obvious=15,B09:subtle=15")
+    return argparse.Namespace(**{**args, **changes})
+
+
+@pytest.fixture
+def variants_world(tmp_path, monkeypatch):
+    pool_path = tmp_path / "pool.json"
+    pool_path.write_text(json.dumps(POOL), encoding="utf-8")
+    monkeypatch.setattr(cli, "RQ4_B09_POOL", pool_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.sandbox, "RUNS_DIR", tmp_path / "runs")
+    (tmp_path / "runs").mkdir()
+    return {"path": tmp_path / "plans" / "rq4-b09.json", "led": FakeLedger(), "tmp": tmp_path}
+
+
+def calibrate(world, args):
+    return cli.calibrate_variants(args, None, world["led"], None, world["path"])
+
+
+@pytest.mark.parametrize("change", [dict(batch="other"), dict(seed=1122), dict(seed=None), dict(pool="other.json"),
+                                    dict(role="skeptic_a"), dict(no_audit=False), dict(runs=41), dict(resume=True),
+                                    dict(variants="B06:subtle=10,B09:obvious=15"), dict(variants="B06:subtle=x")])
+def test_calibrate_variants_refuses_every_other_argument_and_writes_nothing(variants_world, change, capsys,
+                                                                            monkeypatch):
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: pytest.fail("planned after a refusal"))
+    assert calibrate(variants_world, variants_args(**change)) == 2
+    assert "[REFUSED]" in capsys.readouterr().out and not variants_world["path"].exists()
+
+
+def test_a_target_other_than_the_banks_is_refused_and_nothing_is_written(variants_world, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "run_without_audit", lambda *a, **k: pytest.fail("built"))
+    assert calibrate(variants_world, variants_args()) == 2  # the fake pool's target is not 112 / 6155
+    assert "not the bank's 112 and 6155" in capsys.readouterr().out and not variants_world["path"].exists()
+
+
+def test_calibrate_variants_prints_the_ledger_length_before_the_first_slot(variants_world, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "RQ4_B09_TARGET", cli.plan_variants("x", cli.RQ4_B09_VARIANTS, POOL, 1123,
+                                                                 "skeptic_d")["length_target"])
+    variants_world["led"].pad(7)
+    order = []
+    monkeypatch.setattr(cli, "run_without_audit", lambda client, plan, led, table: order.append(
+        capsys.readouterr().out) or {"ran": 40, "skipped": 0, "length_check": None})
+    assert calibrate(variants_world, variants_args()) == 0
+    assert "Pre-build seed collision check: " in order[0] and "Ledger length before the build: 7" in order[0]
+    plan = json.loads(variants_world["path"].read_text(encoding="utf-8"))
+    assert plan["variants_only"] and plan["no_audit"] and plan["seed"] == 1123 and plan["pool"] == "pool.json"
+
+
+def test_plain_calibrate_of_rq4_b09_is_refused_without_variants(monkeypatch, capsys):
+    monkeypatch.setattr(cli.llm, "LLM", lambda: None)
+    monkeypatch.setattr(cli.ledger, "Ledger", lambda: None)
+    monkeypatch.setattr(cli.sealed, "SealedTable", lambda: None)
+    monkeypatch.setattr(cli.scientist, "seal_unsealed_runs_as_real", lambda led, table: None)
+    args = variants_args(variants=None, runs=40)
+    assert cli.cmd_calibrate(args) == 2 and "planned only with --variants" in capsys.readouterr().out
+
+
+# ---- the seed collision check -------------------------------------------------------------------------------------
+
+def write_config(runs, run_id, seeds, dataset="wine"):
+    config = {"dataset": dataset, "metric": "f1", "seeds": list(seeds), "test_size": 0.25,
+              "control": {"model": "knn", "params": {"n_neighbors": 5}, "preprocessing": []},
+              "treatment": {"model": "knn", "params": {"n_neighbors": 9}, "preprocessing": ["standard_scaler"]}}
+    folder = runs / run_id
+    folder.mkdir(parents=True)
+    # Exactly as codegen.prepare_run writes it.
+    (folder / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+
+def test_seeds_are_read_from_the_text_codegen_writes(tmp_path):
+    write_config(tmp_path, "a", [5, 123456, 88])
+    assert cli.seeds_of_config_text((tmp_path / "a" / "config.yaml").read_text()) == (5, 123456, 88)
+    for bad in ("dataset: x\n", "seeds:\n- 1\nseeds:\n- 2\n", "seeds: [1, 2]\n", "seeds:\n- x\n"):
+        with pytest.raises(ValueError):
+            cli.seeds_of_config_text(bad)
+
+
+def collision_args(**changes):
+    return argparse.Namespace(**{"dry": False, "after": None, **changes})
+
+
+def test_the_pre_build_check_covers_every_fallback_attempt(planned, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: planned)
+    lists = cli.planned_seed_lists(planned)
+    assert len(lists) == sum(len(s["candidates"]) for s in planned["slots"])
+    write_config(tmp_path, "old-1", [1, 2, 3])
+    assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 0
+    slot = planned["slots"][3]  # its second attempt: only a fallback base would use it
+    rng = random.Random(f"1123:{slot['slot']}:1")
+    seeds = cli.controls.clone_config(prereg.to_run_config(planned["bases"][slot["candidates"][1]]["prereg"]),
+                                      rng)["seeds"]
+    write_config(tmp_path, "old-2", seeds)
+    assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 1
+    assert "stop before the build; nothing is built or written" in capsys.readouterr().out
+
+
+def b09_world(tmp_path, after=4700):
+    led = FakeLedger()
+    led.pad(after)
+    for n in range(40):
+        led.add_run(f"b09-{n}")
+        write_config(tmp_path, f"b09-{n}", [900000 + n, 900100 + n])
+    write_config(tmp_path, "older", [7, 8])
+    return led
+
+
+def test_the_post_build_check_excludes_rq4_b09s_own_configs_and_drops_on_a_match(tmp_path, capsys):
+    led = b09_world(tmp_path)
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 0
+    assert "40 rq4-b09 run configs against 1 distinct seed lists in 1 other config.yaml" in capsys.readouterr().out
+    write_config(tmp_path, "older-2", [900005, 900105])
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 1
+    assert "rq4-b09 is dropped as a whole" in capsys.readouterr().out
+
+
+def test_the_post_build_check_refuses_unless_exactly_40_runs_follow_n(tmp_path, capsys):
+    led = b09_world(tmp_path)
+    first_ran = led.entries(cli.ledger.RAN)[0].seq
+    assert cli.cmd_seed_collision(collision_args(after=first_ran), led, tmp_path) == 2  # 39 follow
+    assert "39 ran entries follow" in capsys.readouterr().out
+    assert cli.cmd_seed_collision(collision_args(after=4600), led, tmp_path) == 2  # inside the bank's range
+    led.add_run("late")
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 2  # 41 follow
+    assert "41 ran entries follow" in capsys.readouterr().out
+    assert cli.cmd_seed_collision(collision_args(), led, tmp_path) == 2  # neither --dry nor --after
+
+
+def test_the_collision_check_parses_no_yaml_and_prints_counts_only(tmp_path, capsys, monkeypatch, no_sealed_reads):
+    led = b09_world(tmp_path)
+    monkeypatch.setattr(yaml, "safe_load", lambda *a, **k: pytest.fail("a YAML parser read a config"))
+    monkeypatch.setattr(yaml, "load", lambda *a, **k: pytest.fail("a YAML parser read a config"))
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 0
+    out = capsys.readouterr().out
+    for value in ("9000", "9001", "wine", "knn", "f1", "n_neighbors", "b09-"):
+        assert value not in out  # no seed, no other field, no run ID
