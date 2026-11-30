@@ -842,7 +842,7 @@ def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = Non
             lists = planned_seed_lists(rq4_b09_plan())
             label, skip = "planned seed lists (every slot, every attempt)", frozenset()
         else:
-            entries = rq4_b09_entries(led or ledger.Ledger(), args.after)
+            entries = rq4_b09_entries(led or ledger.Ledger(), args.after, RQ4_B09_RUNS, RQ4_BANK_SEQ[1])
             ids = [e.payload["run_id"] for e in entries]
             lists = [seeds_of_config_text((runs_dir / r / codegen.CONFIG_NAME).read_text(encoding="utf-8")) for r in ids]
             label, skip = f"{RQ4_B09_BATCH} run configs", frozenset(ids)
@@ -865,6 +865,189 @@ def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = Non
     else:
         print(f"FAILED: {RQ4_B09_BATCH} is dropped as a whole; kinds C and D use the section 13 item 4 bank-only "
               f"fallback (section 16 item 4). Next: python -m canary.cli review-order --write --after {args.after} "
+              f"--b09-excluded")
+    return 1
+
+
+# ---- the unlabelled line and character gate (amendment 3 item 3 (b); section 16 items 3, 6 and 7) ----
+
+GATE_FEATURES = ("line_count", "char_count")  # gating: padding reached the target on every run
+INFO_FEATURES = ("statement_count", "helper_chars")  # information only: they depend on the variant mix by design
+RQ4_GATE_PATH = RQ4_RESULTS_DIR / "b09_gate.json"
+
+
+def pool_base_index(pool: dict) -> dict[tuple[str, str], int]:
+    """(dataset, treatment model) -> the pool base's index. The pair must be unique on the pool's bases (it is on
+    pool-3m.json's 18), or the base of a run could not be found without the sealed table: refused otherwise."""
+    index: dict[tuple[str, str], int] = {}
+    for number, base in enumerate(pool["bases"]):
+        run_config = prereg.to_run_config(base["prereg"])
+        key = (run_config["dataset"], run_config["treatment"]["model"])
+        if key in index:
+            raise Rq4Refusal("two pool bases share a dataset and treatment model, so a run's base is not unique")
+        index[key] = number
+    return index
+
+
+def run_base(run_dir: Path, base_index: dict[tuple[str, str], int]) -> str:
+    """A run's base label `pool:<index>` from its config.yaml: only `dataset` and `treatment.model` are used (no bug
+    changes either: tests/test_rq4_gate.py checks all 20 variants). No match, or no config: refused."""
+    run_config = yaml.safe_load((run_dir / codegen.CONFIG_NAME).read_text(encoding="utf-8"))
+    key = (run_config.get("dataset"), (run_config.get("treatment") or {}).get("model"))
+    if key not in base_index:
+        raise Rq4Refusal("a run's dataset and treatment model match no base of pool-3m.json")
+    return f"pool:{base_index[key]}"
+
+
+def gate_rows(entries: list[ledger.Entry], locks: dict[str, dict], runs_dir: Path, base_index: dict,
+              b09: bool) -> tuple[list[dict], list[skeptic.AuditJob], int]:
+    """(rows, blinded jobs, runs left out) for runs already made. The blinded script is the one the reviewer will
+    read (`skeptic._prepare` checks every file against the ledger's hashes first). A run without results has no
+    script to review: it is left out and counted (section 16 item 7). Rows carry the batch only, never a run type."""
+    rows, jobs, left_out = [], [], 0
+    for entry in entries:
+        if not entry.payload.get("results_sha256"):
+            left_out += 1
+            continue
+        job = skeptic._prepare(entry, locks[entry.hypothesis_id], runs_dir)
+        script = job.blinded.script
+        rows.append({"base": run_base(runs_dir / entry.payload["run_id"], base_index), "b09": b09,
+                     **padding.shape(script), "helper_chars": padding.helper_chars(script)})
+        jobs.append(job)
+    return rows, jobs, left_out
+
+
+def gate_summary(rows: list[dict]) -> dict:
+    """AUC of each size feature, rq4-b09 against the bank, with the bank's own rule (canary/separation.py:157, 164):
+    a gating feature passes when its base-level 90% interval contains 0.5. Aggregate numbers only."""
+    from canary import separation
+
+    b09 = {i for i, row in enumerate(rows) if row["b09"]}
+    base_of = {i: row["base"] for i, row in enumerate(rows)}
+    features = {}
+    for name in GATE_FEATURES + INFO_FEATURES:
+        values = {i: row.get(name) for i, row in enumerate(rows)}
+        summary = separation.auc_summary(values, b09, base_of)
+        interval = summary["interval_90_base"]
+        features[name] = {"gating": name in GATE_FEATURES, "auc": summary["value"],
+                          "interval_90_base": interval, "interval_90_run": summary["interval_90"],
+                          "contains_half": bool(interval and interval[0] <= 0.5 <= interval[1]),
+                          "scored_b09": summary["scored_buggy"], "scored_bank": summary["scored_clean"],
+                          "missing": sum(v is None for v in values.values()), "bases": summary["bases"]}
+    return {"features": features, "passes": bool(b09) and len(b09) < len(rows)
+            and all(features[name]["contains_half"] for name in GATE_FEATURES)}
+
+
+def prompts_too_large(client: llm.LLM, jobs: list[skeptic.AuditJob], role: str) -> tuple[int, int]:
+    """(prompts too large, largest prompt in characters) for `role`. A prompt counts as too large if the call's own
+    check refuses it (`llm.LLM.call` passes the role, so a cloud role's context) or the labelled gate's check does
+    (mixer.batch_length_check, without the role): the stricter of the two, failing closed."""
+    from canary import review_tasks
+
+    task, bugs = skeptic.task_of(client.cfg, role), config.load_yaml("bug_classes.yaml")
+    too_large, largest = 0, 0
+    for job in jobs:
+        system, prompt, _ = review_tasks.build(task, job.blinded, bugs, None)
+        largest = max(largest, len(prompt) + len(system or ""))
+        try:
+            client._check_prompt_size(prompt, system, client.num_ctx(role), role)
+            client._check_prompt_size(prompt, system, client.num_ctx(role))
+        except llm.LLMError:
+            too_large += 1
+    return too_large, largest
+
+
+def _feature_line(name: str, feature: dict) -> str:
+    interval = feature["interval_90_base"]
+    shown = f"[{interval[0]:.3f}, {interval[1]:.3f}]" if interval else "none"
+    auc = "none" if feature["auc"] is None else f"{feature['auc']:.3f}"
+    verdict = ("contains 0.5" if feature["contains_half"] else "WITHOUT 0.5") if feature["gating"] else "information only"
+    return (f"  {name:<16} AUC {auc}, base-level 90% {shown}: {verdict} ({feature['scored_b09']} rq4-b09 and "
+            f"{feature['scored_bank']} bank runs scored, {feature['missing']} without a value, {feature['bases']} bases)")
+
+
+def cmd_b09_gate(args: argparse.Namespace, led: ledger.Ledger | None = None, client: llm.LLM | None = None,
+                 runs_dir: Path | None = None) -> int:
+    """The line and character gate of rq4-b09 against the unlabelled bank (amendment 3 item 3 (b); section 16).
+
+    Groups are labelled by batch only: the bank is the ran entries at ledger seq 3593-4672 (exactly 360), rq4-b09 the
+    ran entries after `--after N` (exactly 40). A run's base is its dataset and treatment model from config.yaml.
+    Gating: line_count and char_count by the bank's rule, and (after the build) 0 prompts too large for skeptic_d;
+    statement_count and helper_chars are printed for information only. `--dry` checks the in-memory plan's scripts as
+    they would be written, prints only and writes nothing; `--after N` checks the real runs and writes
+    eval/results/rq4/b09_gate.json once (refused if it exists), aggregate only. Never opens the sealed plans or table.
+    """
+    runs_dir = runs_dir or sandbox.RUNS_DIR
+    if args.dry == (args.after is not None):
+        print("Give --dry (before the build) or --after N (after it, N = the ledger length printed before the build).")
+        return 2
+    out_path = RQ4_GATE_PATH
+    if not args.dry and out_path.exists():
+        print(f"Refused: {out_path.name} exists; the post-build gate is written once (section 16 item 3).")
+        return 2
+    led = led or ledger.Ledger()
+    try:
+        pool = json.loads(RQ4_B09_POOL.read_text(encoding="utf-8"))
+        base_index = pool_base_index(pool)
+        locks = {e.hypothesis_id: e.payload for e in led.entries(ledger.PREREGISTERED)}
+        bank = rq4_bank_entries(led, RQ4_BANK_SEQ, RQ4_BANK_RUNS)
+        bank_rows, bank_jobs, bank_left = gate_rows(bank, locks, runs_dir, base_index, b09=False)
+        if args.dry:
+            plan = rq4_b09_plan()
+            b09_rows = [{"base": r["base"], "b09": True, "line_count": r["line_count"], "char_count": r["char_count"],
+                         "statement_count": r["statement_count"], "helper_chars": r["helper_chars"]}
+                        for r in mixer.dry_rows(plan)]
+            b09_ran, b09_left, b09_jobs = len(plan["slots"]), len(plan["slots"]) - len(b09_rows), []
+        else:
+            b09 = rq4_b09_entries(led, args.after, RQ4_B09_RUNS, RQ4_BANK_SEQ[1])
+            b09_rows, b09_jobs, b09_left = gate_rows(b09, locks, runs_dir, base_index, b09=True)
+            b09_ran = len(b09)
+    except (Rq4Refusal, mixer.MixerError) as exc:
+        print(f"Refused: {exc}. Nothing checked{'' if args.dry else ' or written'}.")
+        return 2
+    except (OSError, ValueError, KeyError, SyntaxError, yaml.YAMLError) as exc:
+        print(f"Refused: a run's files could not be read or do not match the ledger ({type(exc).__name__}). Nothing "
+              f"checked{'' if args.dry else ' or written'}.")
+        return 2
+    summary = gate_summary(bank_rows + b09_rows)
+    mode = "dry (in-memory plan, nothing written)" if args.dry else "post-build"
+    print(f"rq4-b09 gate, {mode}: {len(b09_rows)} of {b09_ran} rq4-b09 runs and {len(bank_rows)} of {len(bank)} bank "
+          f"runs measured; left out without results or without a fitting base: {b09_left} rq4-b09, {bank_left} bank.")
+    for name, feature in summary["features"].items():
+        print(_feature_line(name, feature))
+    # Dry: a slot with no base that fits would leave the build short of 40, so it fails closed. After the build a run
+    # without results is left out and counted (section 16 item 7); the 40-run count was already checked.
+    passes = summary["passes"] and (b09_left == 0 or not args.dry)
+    result = None
+    if not args.dry:
+        too_large, largest = prompts_too_large(client or llm.LLM(), bank_jobs + b09_jobs, RQ4_B09_ROLE)
+        passes = passes and too_large == 0
+        print(f"  prompts for {RQ4_B09_ROLE}: {too_large} too large of {len(bank_jobs) + len(b09_jobs)} "
+              f"(largest {largest} characters)")
+        result = {"gate": "rq4-b09 against the unlabelled bank (amendment 3 item 3 (b); section 16 items 3, 6, 7)",
+                  "rule": "line_count and char_count: the base-level 90% AUC interval contains 0.5; 0 prompts too "
+                          "large; statement_count and helper_chars information only",
+                  "ledger": {"bank_seq": list(RQ4_BANK_SEQ), "after": args.after},
+                  "groups": {RQ4_BANK_BATCH: {"ran": len(bank), "measured": len(bank_rows),
+                                              "left_out_without_results": bank_left},
+                             RQ4_B09_BATCH: {"ran": b09_ran, "measured": len(b09_rows),
+                                             "left_out_without_results": b09_left}},
+                  "features": summary["features"], "role": RQ4_B09_ROLE, "prompts_too_large": too_large,
+                  "largest_prompt_chars": largest, "passes": passes,
+                  "outcome": "passed" if passes else "failed: rq4-b09 is dropped as a whole (amendment 3 item 3)"}
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes((json.dumps(result, indent=1) + "\n").encode("utf-8"))
+        print(f"Written once: {out_path}")
+    if passes:
+        print(f"rq4-b09 gate ({mode}): PASSED.")
+        return 0
+    if args.dry:
+        print("rq4-b09 gate (dry): FAILED. Stop before any build: nothing is built or written; no new seed, variant "
+              "mix, pool or rule without a new amendment (amendment 3 item 3).")
+    else:
+        print(f"rq4-b09 gate (post-build): FAILED. rq4-b09 is dropped as a whole: its runs stay in the ledger, are "
+              f"never deleted or reviewed, and are listed as excluded; kinds C and D use the bank-only fallback "
+              f"(amendment 3 items 3 and 4). Next: python -m canary.cli review-order --write --after {args.after} "
               f"--b09-excluded")
     return 1
 
@@ -1406,6 +1589,11 @@ def main(argv: list[str] | None = None) -> int:
     collision_parser.add_argument("--dry", action="store_true", help="before the build: every planned slot and attempt")
     collision_parser.add_argument("--after", type=int, help="after the build: the ledger length printed before it")
     collision_parser.set_defaults(func=cmd_seed_collision)
+    gate_parser = sub.add_parser("b09-gate", help="rq4-b09's line and character gate against the unlabelled bank "
+                                                  "(amendment 3 item 3 (b))")
+    gate_parser.add_argument("--dry", action="store_true", help="before the build: the in-memory plan; writes nothing")
+    gate_parser.add_argument("--after", type=int, help="after the build: the ledger length printed before it")
+    gate_parser.set_defaults(func=cmd_b09_gate)
     pool_parser = sub.add_parser("build-pool", help="ask the Scientist for a new pool of bases over the fixed grid")
     pool_parser.add_argument("--out", required=True, help="new pool file, e.g. data/calibration/pool-2.json")
     pool_parser.add_argument("--avoid", action="append",
