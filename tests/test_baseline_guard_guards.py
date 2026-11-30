@@ -56,6 +56,7 @@ def test_guard_never_names_the_sealed_table_plans_twins_or_the_catalog():
         assert word not in source, f"baseline_guard.py mentions {word}"
 
 
+@pytest.mark.slow  # 0.28-0.40 s (2026-11-30 durations); keeps the default run under 28 s
 def test_no_identifier_or_text_the_saboteur_adds_appears_in_the_guard():
     assert not (_saboteur_vocabulary() & _tokens(ast.parse(_source())))
 

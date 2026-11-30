@@ -175,6 +175,7 @@ def test_the_bank_run_opens_no_ledger_and_no_sealed_table(monkeypatch, tmp_path)
     assert not any("sealed" in str(p) for p in opened)
 
 
+@pytest.mark.slow  # 0.74-1.24 s (2026-11-30 durations); keeps the default run under 28 s
 def test_power_json_holds_every_item_5_field_and_the_same_seed_gives_the_same_bytes(tmp_path):
     cells = [_cell(*s, r) for s in (("A", "bank", 0.2), ("C", "fallback", 0.2), ("D", "fallback", 0.3))
              for r in ("union",)] + [_cell("A", "bank", 0.2, "skeptic_d")]

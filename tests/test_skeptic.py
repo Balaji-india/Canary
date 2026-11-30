@@ -45,7 +45,9 @@ def test_reviewer_code_imports_only_what_is_allowed(name, allowed):
     assert canary_imports(PACKAGE / name) <= allowed
 
 
-@pytest.mark.parametrize("name", ["blinding.py", "skeptic.py", "ledger.py", "review_tasks.py"])
+# skeptic.py marked slow: 0.26-0.44 s (2026-11-30 durations); keeps the default run under 28 s
+@pytest.mark.parametrize("name", ["blinding.py", pytest.param("skeptic.py", marks=pytest.mark.slow), "ledger.py",
+                                  "review_tasks.py"])
 def test_reviewer_code_never_mentions_run_types(name):
     source = (PACKAGE / name).read_text(encoding="utf-8")
     tree = ast.parse(source)

@@ -177,6 +177,7 @@ def test_a_provider_without_digests_is_refused(tmp_path):
     assert caught.value.kind == llm.KIND_IDENTITY and provider.calls == []
 
 
+@pytest.mark.slow  # 0.33-0.52 s (2026-11-30 durations); keeps the default run under 28 s
 def test_ollama_digest_from_the_model_list_and_unreachable_fails_closed(monkeypatch):
     monkeypatch.setattr("ollama.Client", FakeOllamaClient)
     assert llm.OllamaProvider(LOCAL_CFG["llm"]).model_digest("sci:1") == "sha256:abc"

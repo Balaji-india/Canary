@@ -214,7 +214,8 @@ def test_preflight_refusals_in_order(tmp_path):
     assert tt.main(["--batch", "rq1-full"]) == 2
 
 
-@pytest.mark.parametrize("batch", [tt.PRIMARY, tt.SECONDARY])
+# PRIMARY marked slow: 0.47-0.65 s (2026-11-30 durations); keeps the default run under 28 s
+@pytest.mark.parametrize("batch", [pytest.param(tt.PRIMARY, marks=pytest.mark.slow), tt.SECONDARY])
 def test_the_run_once_writes_the_result_and_refuses_a_second(tmp_path, monkeypatch, batch):
     """Write-once for both test batches: the second call is refused and writes nothing."""
     plan = world_plan(tmp_path)
