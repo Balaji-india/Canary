@@ -1358,10 +1358,270 @@ def cmd_length_check(args: argparse.Namespace) -> int:
     return 0 if check["passes"] else 1
 
 
+# ---- the RQ4 review order and its walk (Mission 4.2 correction 1 items 1-5; section 16 items 2, 5-8) ----
+
+RQ4_ORDER_PATH = RQ4_RESULTS_DIR / "review_order.json"
+RQ4_ONCE_MORE_PATH = RQ4_RESULTS_DIR / "once_more.json"
+B09_EXCLUDED = "excluded (amendment 3 item 3)"
+ANSWERED, FAILED_ONCE, FAILED_TWICE, NOT_ASKED, CRASHED = "answered", "failed once", "failed twice", "not asked", "crashed"
+
+
+def _json_bytes(data: dict) -> bytes:
+    """LF bytes, as eval/ceiling_lock.manifest_bytes writes a locked file."""
+    return (json.dumps(data, indent=1) + "\n").encode("utf-8")
+
+
+def build_review_order(led: ledger.Ledger, after: int, b09_excluded: bool, bank_seq: tuple[int, int] = RQ4_BANK_SEQ,
+                       bank_runs: int = RQ4_BANK_RUNS, b09_runs: int = RQ4_B09_RUNS) -> dict:
+    """The fixed review order (correction 1 item 2), built from the two ledger ranges only: each batch in its own
+    order (its ran entries in ledger order, which is its shuffled slot order), then block k = bank positions
+    9k..9k+8 followed by rq4-b09 position k. Run IDs and batch names only: no run type, class, tier or decoy.
+    With `b09_excluded` (section 16 item 2) the order is the bank's alone, and the 40 runs after N are still counted."""
+    bank = [e.payload["run_id"] for e in rq4_bank_entries(led, bank_seq, bank_runs)]
+    b09 = [e.payload["run_id"] for e in rq4_b09_entries(led, after, b09_runs, bank_seq[1])]
+    if b09_excluded:
+        sequence, rule = [(run_id, RQ4_BANK_BATCH) for run_id in bank], "the bank's own order (rq4-b09 excluded)"
+    else:
+        if bank_runs % b09_runs:
+            raise Rq4Refusal(f"{bank_runs} bank runs do not split into {b09_runs} equal blocks")
+        ratio = bank_runs // b09_runs
+        sequence = []
+        for k in range(b09_runs):
+            sequence += [(run_id, RQ4_BANK_BATCH) for run_id in bank[ratio * k:ratio * (k + 1)]]
+            sequence.append((b09[k], RQ4_B09_BATCH))
+        rule = f"block k = bank positions {ratio}k..{ratio}k+{ratio - 1}, then rq4-b09 position k ({ratio} : 1)"
+    return {"what": "RQ4 review order (Mission 4.2 correction 1 item 2; section 16): run IDs and batch names only",
+            "rule": rule,
+            "ranges": {RQ4_BANK_BATCH: {"ledger_seq": list(bank_seq), "ran": len(bank)},
+                       RQ4_B09_BATCH: {"after_ledger_length": after, "ran": len(b09)}},
+            "batches": {RQ4_BANK_BATCH: "included", RQ4_B09_BATCH: B09_EXCLUDED if b09_excluded else "included"},
+            "positions": [{"position": n, "run_id": run_id, "batch": batch}
+                          for n, (run_id, batch) in enumerate(sequence)]}
+
+
+def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None) -> int:
+    """`review-order --write --after N [--b09-excluded]`: write eval/results/rq4/review_order.json once (correction 1
+    item 3; section 16 items 2 and 6). Reads only the ledger ranges; refuses a count other than 360 and 40, and an
+    existing file (it is never rewritten). Prints counts only."""
+    if not args.write or args.after is None:
+        print("Give --write and --after N (N = the ledger length printed before rq4-b09's build).")
+        return 2
+    path = RQ4_ORDER_PATH
+    if path.exists():
+        print(f"Refused: {path.name} exists; it is written once and never rewritten.")
+        return 2
+    try:
+        order = build_review_order(led or ledger.Ledger(), args.after, args.b09_excluded, RQ4_BANK_SEQ,
+                                   RQ4_BANK_RUNS, RQ4_B09_RUNS)
+    except Rq4Refusal as exc:
+        print(f"Refused: {exc}. Nothing written.")
+        return 2
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_json_bytes(order))
+    counts = {b: sum(p["batch"] == b for p in order["positions"]) for b in RQ4_BATCHES}
+    print(f"Written once: {path} ({len(order['positions'])} positions: {counts[RQ4_BANK_BATCH]} {RQ4_BANK_BATCH}, "
+          f"{counts[RQ4_B09_BATCH]} {RQ4_B09_BATCH}; {RQ4_B09_BATCH} {order['batches'][RQ4_B09_BATCH]}).")
+    return 0
+
+
+def load_review_order(path: Path, led: ledger.Ledger, bank_seq: tuple[int, int] = RQ4_BANK_SEQ,
+                      bank_runs: int = RQ4_BANK_RUNS, b09_runs: int = RQ4_B09_RUNS) -> dict:
+    """The review order, checked against the ledger: its batches are the two RQ4 batches (never one no LLM may
+    review), and its bytes equal the order rebuilt from the ledger ranges with the 9 : 1 rule. Refused otherwise."""
+    raw = path.read_bytes()
+    order = json.loads(raw)
+    batches = {p["batch"] for p in order["positions"]}
+    if batches & NEVER_LLM_REVIEWED:
+        raise Rq4Refusal("the order names a batch no LLM may review")
+    if not batches <= set(RQ4_BATCHES):
+        raise Rq4Refusal("the order names a batch other than rq4-bank-1 and rq4-b09")
+    after = order["ranges"][RQ4_B09_BATCH]["after_ledger_length"]
+    rebuilt = build_review_order(led, after, order["batches"][RQ4_B09_BATCH] == B09_EXCLUDED, bank_seq, bank_runs,
+                                 b09_runs)
+    if _json_bytes(rebuilt) != raw:
+        raise Rq4Refusal(f"{path.name} differs from the order rebuilt from the ledger ranges")
+    return order
+
+
+def order_status(led: ledger.Ledger, role: str, run_ids: list[str]) -> tuple[dict[str, str], dict[str, int]]:
+    """Each run's state for `role` with the ceiling lock's labels, and its failure records. From the ledger only:
+    answered (a stored reply), crashed (no results), failed twice (2 or more failure records, no reply), failed
+    once (1), not asked (none). A reply always replaces earlier failures."""
+    wanted = set(run_ids)
+    replies, failures, no_results = set(), {}, set()
+    for entry in led.entries():
+        run_id = entry.payload.get("run_id")
+        if run_id not in wanted:
+            continue
+        if entry.status == ledger.RAN and not entry.payload.get("results_sha256"):
+            no_results.add(run_id)
+        elif entry.status == ledger.AUDITED and entry.payload.get("role") == role:
+            replies.add(run_id)
+        elif entry.status == ledger.AUDIT_FAILED and entry.payload.get("role") == role:
+            failures[run_id] = failures.get(run_id, 0) + 1
+    status = {}
+    for run_id in run_ids:
+        count = failures.get(run_id, 0)
+        status[run_id] = (ANSWERED if run_id in replies else CRASHED if run_id in no_results else
+                          FAILED_TWICE if count >= 2 else FAILED_ONCE if count == 1 else NOT_ASKED)
+    return status, failures
+
+
+def _graveyarded(led: ledger.Ledger) -> set[str]:
+    return {e.payload.get("run_id") for e in led.entries(ledger.GRAVEYARD)}
+
+
+def order_counts_text(order: dict, status: dict[str, str]) -> str:
+    """Counts only, per batch, with the ceiling labels, and the next position (the first one without a reply)."""
+    parts = []
+    for batch in RQ4_BATCHES:
+        states = [status[p["run_id"]] for p in order["positions"] if p["batch"] == batch]
+        if states:
+            parts.append(f"{batch}: {states.count(ANSWERED)} answered, {states.count(FAILED_TWICE)} failed twice, "
+                         f"{states.count(FAILED_ONCE)} failed once, {states.count(NOT_ASKED)} not asked, "
+                         f"{states.count(CRASHED)} crashed")
+    waiting = [p["position"] for p in order["positions"] if status[p["run_id"]] in (NOT_ASKED, FAILED_ONCE, FAILED_TWICE)]
+    return "; ".join(parts) + f"; next position {waiting[0] if waiting else 'none'}"
+
+
+def walk_order(client: llm.LLM, led: ledger.Ledger, order: dict, role: str, once_more: bool,
+               once_more_path: Path | None = None, runs_dir: Path | None = None, log_path: Path | None = None,
+               stop_after: int = skeptic.DEFAULT_STOP_AFTER) -> int:
+    """Ask the runs of the RQ4 order (correction 1 items 3 and 5; section 16 items 5, 7 and 8). 0 done, 1 stopped,
+    2 refused.
+
+    The walk asks every position without a reply, whatever its failure count, from the first position: each stretch
+    of one batch is one `mixer.reaudit` call with run_ids = its runs, which `skeptic._waiting` serves in ledger
+    order, that batch's own order. It stops at any stop kind and at `stop_after` server failures in a row, the count
+    carried across stretches (taken from the entries each call appended). A run without results is "crashed": the
+    first walk sends it to the graveyard through skeptic.audit_pending, the existing ledger write.
+    Once no position is "not asked yet" the plain walk asks nothing: the ceiling rule then allows exactly one more
+    pass (`--once-more`), and once `once_more.json` exists only `--once-more` continues (section 16 item 5).
+    `--once-more` (refused while a position is "not asked yet"): only a batch with a "failed once" run takes part,
+    and each of its runs without a reply is asked once, in sequence order. Its list (run ID and failure count at its
+    start) is written once at its first call; a later call asks only listed runs whose failure count and reply are
+    unchanged, so no run is asked twice in it and a stop is not an ask. Then nothing is asked again.
+    Its own lines are counts only. `mixer.reaudit`'s own progress lines (mixer.py:395-398) still print and log each
+    audit's verdict, as in every reaudit: mixer.py is frozen (section 16 item 8). No sealed read.
+    """
+    once_more_path = once_more_path or RQ4_ONCE_MORE_PATH
+    runs_dir = runs_dir or sandbox.RUNS_DIR
+    log_path = log_path or runs_dir / "campaign.log"
+    positions = order["positions"]
+    ids = [p["run_id"] for p in positions]
+    status, failures = order_status(led, role, ids)
+    not_asked = sum(status[r] == NOT_ASKED for r in ids)
+    if once_more:
+        if not_asked:
+            print(f"Refused: --once-more waits until no position is 'not asked yet' ({not_asked} are).")
+            return 2
+        if once_more_path.exists():
+            listed = json.loads(once_more_path.read_text(encoding="utf-8"))["runs"]
+        else:
+            batches = [b for b in RQ4_BATCHES if any(p["batch"] == b and status[p["run_id"]] == FAILED_ONCE
+                                                     for p in positions)]
+            if not batches:
+                print("No run is 'failed once': there is no once-more pass, and nothing is asked again.")
+                return 0
+            listed = [{"position": p["position"], "run_id": p["run_id"], "batch": p["batch"],
+                       "failures_at_start": failures.get(p["run_id"], 0)} for p in positions
+                      if p["batch"] in batches and status[p["run_id"]] in (FAILED_ONCE, FAILED_TWICE)]
+            once_more_path.parent.mkdir(parents=True, exist_ok=True)
+            once_more_path.write_bytes(_json_bytes({"what": "the once-more pass (Mission 4.2 correction 1 item 5): run "
+                                                            "IDs and failure counts at its start only",
+                                                    "batches": batches, "runs": listed}))
+        to_ask = {r["run_id"] for r in listed
+                  if status[r["run_id"]] != ANSWERED and failures.get(r["run_id"], 0) == r["failures_at_start"]}
+        if not to_ask:
+            print("The once-more pass is complete: nothing is asked again.")
+            print(order_counts_text(order, status))
+            return 0
+    else:
+        if once_more_path.exists():
+            print("Refused: the once-more pass has started (once_more.json exists); only --once-more continues it, and "
+                  "after it nothing is asked again (section 16 item 5 (b)).")
+            return 2
+        if not not_asked:
+            once = any(s == FAILED_ONCE for s in status.values())
+            print("Refused: no position is 'not asked yet', so this pass would be another one (section 16 item 5 (a)). "
+                  + ("Run the one more pass: reaudit --order ... --once-more." if once else
+                     "No run is 'failed once': nothing is asked again."))
+            return 2
+        done = _graveyarded(led)
+        to_ask = {r for r in ids if status[r] != ANSWERED and not (status[r] == CRASHED and r in done)}
+    stretches = []  # [batch, runs to ask]: one per maximal stretch of one batch in the sequence
+    for p in positions:
+        if not stretches or stretches[-1][0] != p["batch"]:
+            stretches.append([p["batch"], []])
+        if p["run_id"] in to_ask:
+            stretches[-1][1].append(p["run_id"])
+    streak, stopped = 0, None
+    for batch, run_ids in stretches:
+        if not run_ids:
+            continue
+        before = _ledger_length(led)
+        report = mixer.reaudit(client, led, None, batch, role, set(run_ids), runs_dir=runs_dir, log_path=log_path)
+        for entry in led.entries():
+            if entry.seq <= before or entry.payload.get("role") != role:
+                continue
+            if entry.status == ledger.AUDIT_FAILED:
+                streak = streak + 1 if entry.payload.get("kind") in skeptic._STREAK_KINDS else 0
+            elif entry.status == ledger.AUDITED:
+                streak = 0
+        if report.stopped:
+            stopped = report.stopped
+            break
+        if streak >= stop_after:
+            stopped = f"{streak} server failures in a row (counted across stretches): is the API reachable?"
+            break
+    status, _ = order_status(led, role, ids)
+    mixer._log(log_path, f"reaudit --order{' --once-more' if once_more else ''} by {role}: "
+                         f"{order_counts_text(order, status)}" + (f". STOPPED: {stopped}" if stopped else ""))
+    if stopped:
+        print("Stopped. Fix that, then run the same command again: finished reviews are kept.")
+        return 1
+    return 0
+
+
+def cmd_reaudit_order(args: argparse.Namespace, client: llm.LLM | None = None, led: ledger.Ledger | None = None,
+                      runs_dir: Path | None = None) -> int:
+    """`reaudit --order <file> --role R [--once-more]` (Mission 4.2 correction 1 item 3). No sealed read."""
+    led = led or ledger.Ledger()
+    try:
+        order = load_review_order(Path(args.order), led, RQ4_BANK_SEQ, RQ4_BANK_RUNS, RQ4_B09_RUNS)
+    except Rq4Refusal as exc:
+        print(f"Refused: {exc}. Nothing asked.")
+        return 2
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Refused: the review order could not be read. Nothing asked.")
+        return 2
+    client = client or llm.LLM()
+    if args.role not in client.cfg["roles"]:
+        print(f"Unknown role {args.role}. Roles: {', '.join(client.cfg['roles'])}")
+        return 2
+    return walk_order(client, led, order, args.role, args.once_more, RQ4_ONCE_MORE_PATH, runs_dir)
+
+
 def cmd_reaudit(args: argparse.Namespace) -> int:
-    """Have another reviewer role review a finished batch again. Never runs an experiment. Safe to resume."""
-    if args.batch in NEVER_LLM_REVIEWED:
-        print(f"Refused: no LLM ever reviews {args.batch} (student's rule; docs/plans/tripwire_test.md, section 4).")
+    """Have another reviewer role review a finished batch again. Never runs an experiment. Safe to resume.
+
+    `--order` walks the RQ4 review order instead (`cmd_reaudit_order`); the two RQ4 batches are refused by `--batch`
+    always, so a plain per-batch command can never break that order (Mission 4.2 correction 1 item 3)."""
+    batch, order = getattr(args, "batch", None), getattr(args, "order", None)
+    if batch in NEVER_LLM_REVIEWED:
+        print(f"Refused: no LLM ever reviews {batch} (student's rule; docs/plans/tripwire_test.md, section 4).")
+        return 2
+    if batch in RQ4_BATCHES:
+        print(f"Refused: {batch} is reviewed only in the fixed RQ4 order: python -m canary.cli reaudit --order "
+              f"eval/results/rq4/review_order.json --role skeptic_d (Mission 4.2 correction 1 item 3).")
+        return 2
+    if (batch is None) == (order is None):
+        print("Give --batch B, or --order eval/results/rq4/review_order.json.")
+        return 2
+    if order is not None:
+        return cmd_reaudit_order(args)
+    if getattr(args, "once_more", False):
+        print("--once-more belongs to --order (Mission 4.2 correction 1 item 5).")
         return 2
     client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
     if args.role not in client.cfg["roles"]:
@@ -1731,13 +1991,22 @@ def main(argv: list[str] | None = None) -> int:
     length_parser.add_argument("--seed", type=int)
     length_parser.set_defaults(func=cmd_length_check)
     reaudit_parser = sub.add_parser("reaudit", help="have another reviewer role review a finished batch (no new runs)")
-    reaudit_parser.add_argument("--batch", required=True)
+    reaudit_parser.add_argument("--batch", help="the batch to review (never rq4-bank-1 or rq4-b09: use --order)")
+    reaudit_parser.add_argument("--order", help="walk the RQ4 review order (eval/results/rq4/review_order.json)")
+    reaudit_parser.add_argument("--once-more", action="store_true",
+                                help="with --order: the ceiling rule's one more pass (correction 1 item 5)")
     reaudit_parser.add_argument("--role", required=True, help="a role from config/models.yaml, e.g. skeptic_b")
     reaudit_parser.add_argument("--position-sample", action="store_true",
                                 help="only 20 canaries (one per class and tier), 10 controls and 10 shams, with the class "
                                      "list shuffled per run: the position-bias diagnostic")
     reaudit_parser.add_argument("--seed", type=int, default=0, help="seed for the sample and the shuffles")
     reaudit_parser.set_defaults(func=cmd_reaudit)
+    order_parser = sub.add_parser("review-order", help="write the RQ4 review order once (Mission 4.2 correction 1)")
+    order_parser.add_argument("--write", action="store_true")
+    order_parser.add_argument("--after", type=int, help="the ledger length printed before rq4-b09's build")
+    order_parser.add_argument("--b09-excluded", action="store_true",
+                              help="rq4-b09 was dropped (gate or collision): the bank's order alone")
+    order_parser.set_defaults(func=cmd_review_order)
     rescore_parser = sub.add_parser("rescore", help="token-probability scores for a batch's unscored audits (no verdict changes)")
     rescore_parser.add_argument("--batch", required=True)
     rescore_parser.add_argument("--reviewer", required=True, help="skeptic_a, skeptic_b or skeptic_c: all its task roles, one model")
