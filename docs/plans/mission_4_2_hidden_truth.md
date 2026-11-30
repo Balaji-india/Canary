@@ -763,7 +763,7 @@ contradicts item 8's "which runs fall in which epoch does not depend on run type
 
 ## 15. Amendment 3, correction 2 (2026-11-29, Opus, build-order row 10): B1 simulation inputs
 Written and committed before any B1 code, before `rq4-b09` exists and before any review of `rq4-bank-1`. The
-student's answers of 2026-11-29 to the eight open inputs of B1 (items 1-8), with two follow-up answers the same day
+student's answers of 2026-11-29 to the eight open inputs of B1 (items 1-8), with two follow-up answers proposed by Claude Code on 2026-11-29 and accepted by the student on 2026-11-30, before any review
 (kind B's leftovers, item 3; the specificity case of the sentinel model, item 7). Written from the plans,
 `docs/plans/sims/rq4_bank_sim.py` and result files already analysed in 4.1 sitting 1
 (`eval/results/rq4_power/design_rerun.json`, `eval/results/ceiling/arm_L_breakdown.json`,
@@ -793,7 +793,7 @@ says "replaces".
    - **Sizes and levels.** 60 audited runs, 8 calibration canaries per class and **60 clean calibration runs**, at
      A's levels 0, 0.10, 0.30 and 0.50 (line 32; kind A's 0.20 is a comparison for kind C only, line 476).
    - **Leftovers** (60 audited runs give 6 and 18 canaries at 0.10 and 0.30): one each to classes drawn at random
-     among **all 10**, B09 included (student, 2026-11-29), so kind B's mix stays matched in expectation.
+     among **all 10**, B09 included (proposed by Claude Code on 2026-11-29 and accepted by the student on 2026-11-30, before any review), so kind B's mix stays matched in expectation.
      `sims/rq4_bank_sim.py:52`'s rule (never B09) stays for kind C's B09 mixes.
    - **A stated simulation limit.** The real base assignment is in the sealed plan and is not read, and the simulated
      reviewer's rates do not depend on the base. So kind B's simulated marks show only the effect of its smaller sizes
@@ -836,7 +836,7 @@ says "replaces".
      runs are independent, and at the closing a run differs from its opening verdict with probability r, except that a
      drift also flips a buggy run flagged at the opening with probability d = (recall before - recall after) / recall
      before, and a clean run passed at the opening with probability (specificity before - specificity after) /
-     specificity before (the same relative reading, student 2026-11-29). A drift flip and a base flip combine as "or":
+     specificity before (the same relative reading, proposed by Claude Code on 2026-11-29 and accepted by the student on 2026-11-30, before any review). A drift flip and a base flip combine as "or":
      1 - (1 - r)(1 - d). The count of differences is integrated over Beta(2, 20) by adaptive quadrature, exact to
      numerical precision (no repetitions, no seed).
    - **Drift sizes:** recall 0.77 to 0.60 (the plan's size), to 0.30, to 0 (passes everything), and specificity 0.98
