@@ -775,9 +775,10 @@ says "replaces".
 1. **Seed 1124** for the whole B1 simulation (settles: no seed was fixed for B1; `sims/rq4_bank_sim.py:89` used 1115
    for the design run, and trap 8, lines 249-250, asks for a new seed). Checked before this was written: 1124 does
    not appear as a number in `PROGRESS.md`, `docs/plans/**` (sims included), `config/*.yaml`, `eval/**` or any
-   `data/runs/*/config.yaml` (1196 files, text search; the four digits occur only inside longer decimals in three
-   result JSON files). One `numpy.random.SeedSequence(1124)` is spawned into one child per (kind, level, reviewer)
-   cell in a fixed order, so the result does not depend on the order or the number of worker processes.
+   `data/runs/*/config.yaml` (a text search of 1196 files in all, 1095 of them `data/runs/*/config.yaml`; the four
+   digits occur only inside longer decimals in three result JSON files). One `numpy.random.SeedSequence(1124)` is
+   spawned into one child per (kind, level, reviewer) cell in a fixed order, so the result does not depend on the
+   order or the number of worker processes.
 2. **Posterior draws 5000** per estimate (settles the disagreement between `sims/rq4_bank_sim.py:18`, 600, and
    `mission_4_1_trust.md:64`, 5000), so the pass marks are computed the way `eval/rq4.py` will compute them. Banks
    200 and re-splits 100 per bank are unchanged (lines 126 and 145; `sims/rq4_bank_sim.py:18`). Every estimate goes
@@ -870,3 +871,60 @@ says "replaces".
     estimator (section 13 item 5) are replaced. `eval/rq4_power.py`'s design re-run of 4.1 sitting 1
     (`python -m eval.rq4_power`, which reads the ledger and the sealed table through `canary.trust`) is kept as it is
     and is not run in B1; the bank simulation is a new `bank` subcommand that opens no ledger and no sealed table.
+
+## 16. Amendment 3, correction 3 (2026-11-30): B2 details
+Written and committed before any B2 code, before `rq4-b09` exists and before any review of `rq4-bank-1`. The
+student's answers of 2026-11-30 to the open points of the row-10 B2 Part 0 report. **Attribution:** items 1-3 and 5-9
+(O1-O3, O5-O8 and the `open-epoch` readings) were proposed by Claude Code on 2026-11-30 and accepted by the student on
+2026-11-30; item 3's write-once rule and item 4 (the pre-build check and the drop rule) were added by the student on
+2026-11-30; all before any review and before `rq4-b09` exists. To write it, no sealed plan, `sealed.db` or per-run
+truth was read (the Part 0 report read ledger counts and `pool-3m.json` only). Nothing in sections 1 to 15 changes
+except where an item says "settles" or "adds", and the wording of section 15 item 1 (item 10).
+
+1. **The sentinel's pass label and per-call limit (O1; settles section 13 item 7, lines 500-504).**
+   `rescore --sample` gets `--pass opening|closing` and `--limit N`. N counts runs asked per command call, per role;
+   a failed call is not stored and is asked again, as today. The records go to
+   `data/rescore/ceiling-ext.sentinel-opening.jsonl` and `data/rescore/ceiling-ext.sentinel-closing.jsonl`, each
+   record carrying `"pass"`. The new code never reads or writes `data/rescore/ceiling-ext.repeat.jsonl` (the
+   2026-11-12 repeat pass, which `eval/ceiling.py:310` reads for arm L). Order: `skeptic.rescore`'s existing order
+   (sorted by run ID).
+2. **`review-order --write` when `rq4-b09` is dropped (O2; settles section 14 item 2, lines 658-659, and item 3,
+   lines 679-680).** `review-order --write --b09-excluded` writes the bank-only file with `rq4-b09: excluded
+   (amendment 3 item 3)`, and still checks that exactly 40 `ran` entries follow `--after N` (item 6).
+3. **The gate output (O3; settles section 13 item 3 (b), lines 460-462, and item 11, line 576).** The post-build gate
+   writes `eval/results/rq4/b09_gate.json`, aggregate only (AUC values, intervals, counts), written once (refused if
+   it exists). The dry check prints only and writes nothing.
+4. **The seed collision check runs twice (O4; settles section 13 item 2, lines 439-440, and item 12, lines 592-594;
+   adds to item 3's "If (b) fails", lines 471-474).**
+   - **Pre-build:** from the in-memory plan, every planned slot and every fallback attempt the build could use. Any
+     match: stop before the build; nothing is built or written (as a dry fail).
+   - **Post-build:** `rq4-b09`'s 40 run configs against every other `data/runs/*/config.yaml` (`rq4-b09`'s own
+     excluded). Any match: **`rq4-b09` is dropped as a whole** and kinds C and D use the section 13 item 4 bank-only
+     fallback, exactly as when the post-build gate fails (no new amendment needed).
+   - Both read only the seeds block of each `config.yaml` and print counts only; each exits 1 on a match.
+   - So B3's order (item 12) becomes: dry gate, pre-build collision check, build, post-build gate, post-build
+     collision check, then the rest as listed.
+5. **Two readings of the once-more rule (O5; settles section 14 item 5, lines 704-714).**
+   - (a) Once no position is "not asked yet", a plain `reaudit --order` asks nothing and points to `--once-more` (or
+     says "nothing is asked again" if no run is "failed once"). Otherwise it would be a further pass, and the ceiling
+     rule allows "exactly once more".
+   - (b) Once `eval/results/rq4/once_more.json` exists, a plain `reaudit --order` asks nothing; only `--once-more`
+     continues.
+6. **The `rq4-b09` start (O6; settles section 13 item 3 (b), lines 453-454, and section 14 item 1, lines 618-619).**
+   `calibrate --variants` prints `Ledger length before the build: N` before the first slot. The gate, the collision
+   check and `review-order` take `--after N`, and each refuses unless exactly 40 `ran` entries follow N.
+7. **Runs without results (O7; settles section 13 item 3 (b) and section 14 item 3, lines 677-678).** The Part 0
+   report counted 3 of the bank's 360 `ran` entries without results (no run ID printed). The gate measures only runs
+   with results and prints how many it left out. The walk labels runs without results "crashed" (a label of the
+   ceiling lock's printout), and the first walk sends them to the graveyard through `skeptic.audit_pending`, the
+   existing ledger write. **Note for B4:** how `eval/rq4.py` treats bank runs without results is fixed in B4, before
+   the lock.
+8. **The walk's printout (O8; settles section 14 item 3, line 677).** "Counts only" holds for the walk's own lines.
+   `mixer.reaudit`'s own progress lines (`canary/mixer.py:395-398`) print and log each audit's verdict, as in every
+   `reaudit` so far; `mixer.py` is frozen, so this is accepted as existing behaviour and the walk's docstring says so.
+9. **`open-epoch`'s refusals, read exactly (settles section 13 item 8, lines 525-528).** The "last identity line" is
+   the last line of `data/drift/identity.jsonl`. It must have role `skeptic_d`, epoch = the role's current epoch, why =
+   "the server model differs", expected = the current epoch's `model_identity`, and a non-empty seen value equal to
+   `--server-model`. `--reason` must not be empty.
+10. **Wording of section 15 item 1 (line 778).** "1196 files" meant 1196 files searched in all, 1095 of them
+    `data/runs/*/config.yaml`; the wording there is fixed and nothing else changes.
