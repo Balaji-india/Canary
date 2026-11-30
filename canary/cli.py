@@ -1391,6 +1391,11 @@ def cmd_rescore(args: argparse.Namespace) -> int:
     if args.batch in NEVER_LLM_REVIEWED:
         print(f"Refused: no LLM ever reviews {args.batch} (student's rule; docs/plans/tripwire_test.md, section 4).")
         return 2
+    pass_label, limit = getattr(args, "pass_label", None), getattr(args, "limit", None)
+    problem = sentinel_problem(args.batch, args.reviewer, args.sample, args.seed, pass_label, limit)
+    if problem:
+        print(f"Refused: {problem}")
+        return 2
     client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
     if args.reviewer not in client.cfg["roles"] or "use_role" in client.cfg["roles"][args.reviewer]:
         print(f"Give a reviewer with its own model, e.g. skeptic_a, skeptic_b or skeptic_c (not {args.reviewer}).")
@@ -1402,13 +1407,16 @@ def cmd_rescore(args: argparse.Namespace) -> int:
         if skeptic.top_logprobs_of(client.cfg, args.reviewer) != 0:
             print("--sample is the repeat pass for roles without token probabilities (top_logprobs: 0), e.g. skeptic_d.")
             return 2
-        counts = repeat_pass(client, led, table, args.batch, args.reviewer, args.sample, args.seed)
+        counts = repeat_pass(client, led, table, args.batch, args.reviewer, args.sample, args.seed,
+                             pass_label=pass_label, limit=limit)
         for role, tally in counts.items():
             print(f"{role}: {tally}")
         if any(t.get("call_failed") for t in counts.values()):
             print("Some calls failed or hit a limit and were not stored. Run the same command again (after the reset).")
             return 1
-        print(f"Repeat pass of {args.batch} by {args.reviewer} finished: {mixer.rescore_path(args.batch, kind=REPEAT)}")
+        kind = REPEAT if pass_label is None else sentinel_kind(pass_label)
+        what = "Repeat pass" if pass_label is None else f"Sentinel {pass_label} pass ({limit or 'no'} limit per call)"
+        print(f"{what} of {args.batch} by {args.reviewer} done for this call: {mixer.rescore_path(args.batch, kind=kind)}")
         return 0
     counts = mixer.rescore_batch(client, led, table, args.batch, args.reviewer, fresh=args.fresh)
     for role, tally in counts.items():
@@ -1430,21 +1438,58 @@ def repeat_sample(table: sealed.SealedTable, led: ledger.Ledger, batch: str, n: 
     return set(random.Random(seed).sample(ids, min(n, len(ids))))
 
 
+# The RQ4 week's sentinel (Mission 4.2 amendment 3 item 7; section 16 item 1): the 20 runs of the ceiling repeat pass,
+# asked again in an opening pass (10 + 10 on two review days) and a closing pass. Each pass has its own file, so its
+# records are never mixed with the 2026-11-12 repeat pass (data/rescore/ceiling-ext.repeat.jsonl, read by
+# eval/ceiling.py for arm L), which the sentinel code never reads or writes.
+SENTINEL_PASSES = ("opening", "closing")
+SENTINEL_SET = {"batch": "ceiling-ext", "reviewer": "skeptic_d", "sample": 20, "seed": 1112}
+
+
+def sentinel_kind(pass_label: str) -> str:
+    """The rescore file kind of a sentinel pass: data/rescore/ceiling-ext.sentinel-<pass>.jsonl."""
+    return f"sentinel-{pass_label}"
+
+
+def sentinel_problem(batch: str, reviewer: str, sample: int | None, seed: int, pass_label: str | None,
+                     limit: int | None) -> str | None:
+    """Why these rescore arguments are refused, or None. Without --pass and --limit the old paths are unchanged."""
+    if pass_label is None and limit is None:
+        return None
+    if sample is None:
+        return "--pass and --limit belong to the sentinel's repeat pass (--sample)"
+    if pass_label not in SENTINEL_PASSES:
+        return "--limit is the sentinel's per-call limit: give --pass opening or --pass closing too"
+    if limit is not None and limit < 1:
+        return "--limit must be a positive whole number"
+    given = {"batch": batch, "reviewer": reviewer, "sample": sample, "seed": seed}
+    if given != SENTINEL_SET:
+        return ("the sentinel set is fixed (amendment 3 item 7): --batch ceiling-ext --reviewer skeptic_d --sample 20 "
+                "--seed 1112")
+    return None
+
+
 def repeat_pass(client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable, batch: str, reviewer: str, n: int,
                 seed: int, directory: Path = mixer.RESCORE_DIR, runs_dir: Path = sandbox.RUNS_DIR,
-                epoch: str | None = None) -> dict[str, dict]:
+                epoch: str | None = None, pass_label: str | None = None, limit: int | None = None) -> dict[str, dict]:
     """Ask the same `n` sampled runs again for each of the reviewer's roles, cache bypassed; append one record per run.
 
     `epoch` reaches every call (amendment 2 of `docs/plans/mission_4_3_drift.md`; a cloud role is refused without one).
 
     Reported only, deciding nothing (outline section 5). Safe to run again: finished records are skipped, and a stop
     at the daily limit records nothing for the run that was not answered.
+
+    `pass_label` (the sentinel, section 16 item 1) writes and reads only that pass's own file, each record carrying
+    `"pass"`; `limit` asks at most that many runs per role in this call, the first not yet recorded in
+    skeptic.rescore's own order (sorted run ID). A failed call is not stored, so the next call asks it again.
     """
     sample = repeat_sample(table, led, batch, n, seed)
-    path = mixer.rescore_path(batch, directory, REPEAT)
+    kind = REPEAT if pass_label is None else sentinel_kind(pass_label)
+    label = {} if pass_label is None else {"pass": pass_label}
+    path = mixer.rescore_path(batch, directory, kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     finished: dict[str, set[str]] = {}
-    for record in mixer.read_rescores(batch, directory, REPEAT):
+    for record in mixer.read_rescores(batch, directory, kind):
         finished.setdefault(record["role"], set()).add(record["run_id"])
     counts: dict[str, dict] = {}
     for role in mixer.reviewer_roles(client.cfg, reviewer, led, sample):
@@ -1454,9 +1499,14 @@ def repeat_pass(client: llm.LLM, led: ledger.Ledger, table: sealed.SealedTable, 
             tally[record["outcome"]] = tally.get(record["outcome"], 0) + 1
             if not record.get("retry"):
                 with path.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps({**record, "sample_seed": seed, "sample_size": n}) + "\n")
+                    f.write(json.dumps({**record, "sample_seed": seed, "sample_size": n, **label}) + "\n")
 
-        skeptic.rescore(client, led, role, sample, runs_dir, finished.get(role, set()), store, epoch=epoch)
+        asked = sample
+        if limit is not None:
+            audited = {e.payload["run_id"] for e in led.entries(ledger.AUDITED)
+                       if e.payload.get("role") == role and e.payload.get("run_id") in sample}
+            asked = set(sorted(audited - finished.get(role, set()))[:limit])
+        skeptic.rescore(client, led, role, asked, runs_dir, finished.get(role, set()), store, epoch=epoch)
         if tally.get("call_failed"):
             break  # a limit or outage: the next role would hit it too
     client.release()
@@ -1525,6 +1575,72 @@ def cmd_tripwires(args: argparse.Namespace) -> int:
             print(f"  {label}: {', '.join(runs[:5])}{' ...' if len(runs) > 5 else ''}")
     if not args.write:
         print(f"DRY RUN: nothing written. To write: python -m canary.cli tripwires record --batch {args.batch} --write")
+    return 0
+
+
+OPEN_EPOCH_ROLES = ("skeptic_d",)  # amendment 3 item 8: the RQ4 week's reviewer only
+IDENTITY_LOG_PATH = config.DB_PATH.parent / llm.IDENTITY_LOG_NAME  # where llm.LLM() logs identity stops
+SERVER_MODEL_DIFFERS = "the server model differs"  # llm.LLM.call's reason for a cloud reply from another model
+
+
+def cmd_open_epoch(args: argparse.Namespace, led: ledger.Ledger | None = None, client: llm.LLM | None = None,
+                   identity_log: Path | None = None) -> int:
+    """Open the next epoch of skeptic_d after a model change mid-week (Mission 4.2 amendment 3 item 8; section 16
+    item 9). Run only by the student, after Claude's read-only OK; then `ledger verify`, then resume the reviews.
+
+    It writes `<role>-e<N+1>` through the existing `ledger.open_epoch`: previous = the current epoch, the same requested
+    identity, and as model identity the server model seen in the refused reply, so a cloud epoch's server model still
+    comes from a real reply. It refuses: another role; an empty seen value or reason; a last line of
+    data/drift/identity.jsonl that is not exactly this role's model change in its current epoch (role, epoch, why =
+    "the server model differs", expected = the current epoch's model identity, seen = --server-model); requested
+    fields that differ from the current epoch's (a declared change, which the existing path handles). No sealed read.
+    """
+    role, seen, note = args.role, (args.server_model or "").strip(), (args.reason or "").strip()
+    if role not in OPEN_EPOCH_ROLES:
+        print(f"Refused: open-epoch is for {', '.join(OPEN_EPOCH_ROLES)} only (amendment 3 item 8).")
+        return 2
+    if not seen or not note:
+        print("Refused: give the server model seen in the refused reply (--server-model) and a --reason.")
+        return 2
+    path = identity_log or IDENTITY_LOG_PATH
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.exists() else []
+    try:
+        line = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        line = None
+    if not isinstance(line, dict):
+        print(f"Refused: no readable last line in {path}.")
+        return 2
+    led = led or ledger.Ledger()
+    records = ledger.epoch_records(led, role)
+    if not records:
+        print(f"Refused: {role} has no recorded epoch, so there is no epoch to follow.")
+        return 2
+    current = records[-1]
+    checks = {"role": (line.get("role"), role), "epoch": (line.get("epoch"), current["epoch"]),
+              "why": (line.get("why"), SERVER_MODEL_DIFFERS), "expected": (line.get("expected"),
+                                                                          current["model_identity"]),
+              "seen": (line.get("seen"), seen)}
+    wrong = [name for name, (found, wanted) in checks.items() if found != wanted]
+    if wrong:
+        print(f"Refused: the last identity line is not {role}'s model change in its current epoch {current['epoch']} "
+              f"with the seen value given (it differs in: {', '.join(wrong)}).")
+        return 2
+    identity = skeptic.llm_identity(client or llm.LLM(), role)
+    changed = sorted(k for k in set(identity) | set(current["identity"])
+                     if identity.get(k) != current["identity"].get(k))
+    if changed:
+        print(f"Refused: the requested fields differ from {current['epoch']}'s ({', '.join(changed)}). That is a declared "
+              f"change: the next review opens its epoch through the existing path.")
+        return 2
+    reason = {"server_model_changed": [current["model_identity"], seen], "identity_line": line, "note": note,
+              "opened_by": "canary.cli open-epoch (Mission 4.2 amendment 3 item 8)"}
+    plan = ledger.EpochPlan(role, ledger.epoch_id(role, current["n"] + 1), current["n"] + 1, True, current["identity"],
+                            None, current["epoch"], reason, "not_needed")
+    opened = ledger.open_epoch(led, plan, seen)
+    print(f"Opened {opened.epoch} (previous {current['epoch']}), server model {seen!r}. Next: python -m canary.cli "
+          f"ledger verify, then resume: python -m canary.cli reaudit --order eval/results/rq4/review_order.json "
+          f"--role {role}")
     return 0
 
 
@@ -1630,6 +1746,9 @@ def main(argv: list[str] | None = None) -> int:
     rescore_parser.add_argument("--sample", type=int, help="repeat pass: this many seeded run IDs, cache bypassed "
                                                            "(roles without token probabilities, e.g. skeptic_d)")
     rescore_parser.add_argument("--seed", type=int, default=0, help="seed for --sample")
+    rescore_parser.add_argument("--pass", dest="pass_label", choices=SENTINEL_PASSES,
+                                help="the RQ4 sentinel's pass (section 16 item 1): its own file, each record labelled")
+    rescore_parser.add_argument("--limit", type=int, help="with --pass: ask at most this many runs per role in this call")
     rescore_parser.set_defaults(func=cmd_rescore)
     smoke_parser = sub.add_parser("cloud-smoke", help="check one cloud role before any batch (--dry sends nothing)")
     smoke_parser.add_argument("--role", required=True, help="a cloud role, e.g. skeptic_d")
@@ -1648,6 +1767,12 @@ def main(argv: list[str] | None = None) -> int:
     tripwires_parser.add_argument("--json", action="store_true", help="inspect: print the whole record as JSON")
     tripwires_parser.add_argument("--db", default=str(config.DB_PATH), help="ledger database file")
     tripwires_parser.set_defaults(func=cmd_tripwires)
+    epoch_parser = sub.add_parser("open-epoch", help="the student only: open skeptic_d's next epoch after a model "
+                                                     "change mid-week (Mission 4.2 amendment 3 item 8)")
+    epoch_parser.add_argument("--role", required=True)
+    epoch_parser.add_argument("--server-model", required=True, help="the seen value of the refused reply")
+    epoch_parser.add_argument("--reason", required=True)
+    epoch_parser.set_defaults(func=cmd_open_epoch)
     args = parser.parse_args(argv)
     return args.func(args)
 
