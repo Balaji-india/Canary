@@ -52,7 +52,9 @@ Claude updates this at the end of every mission. If a mission stops early, write
     before any real finding can be auto-accepted.
 - [ ] 4.2 Hidden-truth validation (RQ4)
   - Designed 2026-11-15 (`docs/plans/mission_4_2_hidden_truth.md`), not locked. Bank `rq4-bank-1` built 2026-11-23
-    (row 9; 360 runs on `pool-3m.json`, not audited); RQ4 code and lock (row 10) next.
+    (row 9; 360 runs on `pool-3m.json`, not audited). Row 10: Part A done, amendment 3 (`55ec90e`), correction 1
+    (`0952a0a`, `1820a22`) and correction 2 (`5a51cc1`, `a844629`) committed, B1 done (`0c4dd4c`, `power.json`);
+    B2 next. See "Row 10" below.
 - [ ] 4.3 Control chart and drift alarms
   - Designed 2026-11-15 (`docs/plans/mission_4_3_drift.md`), not built.
   - **Sitting 1 done (2026-11-21):** steps 1-3 built (`canary/drift.py`; `--demo` fires R1, R2, R3 once each;
@@ -110,11 +112,50 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** build-order row 10 (RQ4 code and lock, with the variants-only option for `rq4-b09` under its own
 amendment).
 
-**Stopped at:** row 9 DONE 2026-11-23 in the student's window: `rq4-bank-1` (360 runs, no audit) built on
-`pool-3m.json` (18 bases) with 360 `tripwire_v1` records (epoch `tripwire_v1-e1`); ledger 5033 entries, anchored
-(`d8eca69`, pushed). See "Row 9 done" below. NEXT: row 10, RQ4 code and lock, starting with a read-only Part A
-(read `mission_4_2_hidden_truth.md` steps 1-2 and amendments 1-2, and the code row 10 touches, before any change).
-`rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+**Stopped at:** row 10 B1 DONE (`0c4dd4c`, pushed; `origin/main` at `a844629`). NEXT: B2 (`canary/cli.py`: the
+variants-only planner, the unlabelled gate with its dry mode, the collision check, the sentinel pass label and limit,
+`open-epoch`, `review-order --write`, `reaudit --order` with `--once-more`, the `--batch` refusal), waiting for the
+student's "go". See "Row 10" below. `rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or
+printed before its review.
+
+### Row 10 (2026-11-24 to 2026-11-30, Opus): Part A, amendment 3, corrections 1-2, B1
+Facts from `docs/plans/mission_4_2_hidden_truth.md` sections 13-15, `git log` and `eval/results/rq4/power.json`; tests
+rerun 2026-11-30. No review of `rq4-bank-1`, no ledger write, no per-run truth read.
+- **Part A (read-only, 2026-11-24, before amendment 3):** done; its report led to the student's decisions 1-12
+  (section 13). Disclosure (section 13 item 1): the Part A check loaded `data/sealed_plans/rq4-bank-1.json` in a
+  one-off script and printed only `seed` (1122), `role` (`skeptic_d`), `no_audit` (true) and `length_target` (112
+  lines, 6155 characters); no slot, run type, class or tier. Rule since then: no new code or script reads
+  `data/sealed_plans/*` or `data/sealed.db`.
+- **Amendment 3** (`55ec90e`, section 13): `rq4-b09` (15 B09 obvious, 15 B09 subtle, 10 B06 subtle; seed 1123) and
+  its line/char gate, `open-epoch` for a model change mid-week, the sentinel rule (campaign fires at 6 or more of 20),
+  the week's order (frozen-file changes in a separate worktree) and the RQ4 lock.
+- **Correction 1** (`0952a0a`, `1820a22`, section 14): `rq4-b09` spread through the week, 9 bank : 1 `rq4-b09` in a
+  fixed 400-position order (`eval/results/rq4/review_order.json`, written in B3, committed with the lock in B6);
+  `reaudit --order` walks it (B2); `reaudit --batch` refused for both RQ4 batches; the variants-only planner's one
+  generator; retries inside an ask; the ceiling rule for failed audits (`reaudit --order ... --once-more`).
+- **Correction 2** (`5a51cc1`, section 15): the B1 simulation inputs (seed 1124, 5000 draws, kind B layout and
+  leftovers, union B06 6 of 6, kind D leftovers, the 0.97 cap for kinds A, B and D, the exact sentinel model).
+  `a844629`: its two follow-up decisions (kind B's leftovers over all 10 classes, B09 included; the relative reading
+  for the sentinel's specificity case) were proposed by Claude Code on 2026-11-29 and accepted by the student on
+  2026-11-30, before any review.
+- **B1 done** (`0c4dd4c`): `python -m eval.rq4_power bank` (opens no ledger and no sealed table) writes
+  `eval/results/rq4/power.json`: seed 1124, 5000 draws, 200 banks x 100 re-splits; two full runs gave identical bytes.
+  - Cover pass marks (min(0.97, 5th percentile of per-bank cover across banks); kinds A, B and D): 0.9700 in 38 of 45
+    cells. Below it (7): A bank 0.10 `skeptic_d` 0.9600; B bank 0.10 `skeptic_d` 0.9500; B bank 0.50 union 0.9695;
+    D top-up 0.00 `skeptic_d` 0.9695; D top-up 0.10 `skeptic_d` 0.9600; D top-up 0.50 `skeptic_d` 0.9395; D fallback
+    0.30 `skeptic_d` 0.9600. Kind C keeps its relational marks.
+  - Gate wrongly open (true contamination above tau 0.10 when the gate opens): 0.000 in every cell to three decimals
+    (largest 0.0001, kind C fallback 0.20, union); the mark is at most 0.10.
+  - Sentinel, exact (10 buggy of 20; 8 and 12 buggy in brackets), miss rate of the 6-or-more campaign rule: recall
+    0.77 to 0.60: 0.863 (0.893, 0.828); to 0.30: 0.401 (0.581, 0.248); to 0: 0.023 (0.118, 0.003); specificity 0.98
+    to 0.90: 0.927 (0.918, 0.935). Written 2026-11-24 figures for the record: 0.88, 0.48, 0.06, 0.94. False fire with
+    nothing changed: campaign rule 0.040; RQ4 report rule (more than 3 of 20) 0.156.
+  - Tests, rerun 2026-11-30: `pytest -q`: "1223 passed, 276 deselected in 36.11s" (over the 30 s target on this run);
+    `pytest -m slow -rs`: "273 passed, 3 skipped, 1223 deselected, 2 warnings in 237.47s (0:03:57)"; skips (the old
+    B06 skips, `tests/test_tripwires.py:322`): B06 obvious is not applicable to wine; B06 subtle is not applicable to
+    wine; B06 obvious is not applicable to breast.
+- **Disclosure (Claude Code, its 2026-11-29 session, in its words):** "to get batch names I listed the file names in
+  data/sealed_plans/ (names only, nothing opened or read)".
 
 ### Row 9 done (2026-11-23, student's window; recorded by Opus): `rq4-bank-1` on `pool-3m.json`
 The student's window-2 output, checked read-only against the files on 2026-11-23 (no per-run truth or sealed-table
@@ -153,6 +194,21 @@ row of `rq4-bank-1` read; no model call, no ledger write, no batch).
 3. **Near-twins:** 0 of 18 `pool-3m.json` bases make the same comparison as a pool-1 or pool-2 base (ceiling
    comparison key). On the old cells the bases still differ from earlier pools only in a scaler or a hyperparameter
    (fixed grid; amendment 1 item 1 limit).
+4. **Sentinel miss rates** (correction 2 item 7; `power.json`, 10 buggy of 20, 8 and 12 in brackets): the 6-or-more
+   rule misses a recall drop 0.77 to 0.60 with 0.863 (0.893, 0.828), to 0.30 with 0.401 (0.581, 0.248), to 0 with
+   0.023 (0.118, 0.003), and a specificity drop 0.98 to 0.90 with 0.927 (0.918, 0.935). One comparison of 20 sees only
+   large changes.
+5. **Kind D fallback:** 8 calibration canaries per class, below 4.1's minimum of 12 per supported class, so a real
+   gate there says "closed"; its gate measure is `trust.estimate`'s gate figure only (correction 2 item 5).
+6. **RQ4 report rule** (more than 3 of 20 differ): false fire about 16% with nothing changed (0.156, `power.json`).
+7. **Mean error** of the pooled estimate in kinds A, B and D: up to +0.042 (`skeptic_d`, kind D top-up at 0.50),
+   close to the fixed 0.05 mark.
+8. **Kind B's base layout is simulated** (correction 2 item 3): the real base assignment is in the sealed plan and is
+   not read, and the simulated reviewer's rates do not depend on the base, so kind B's simulated marks show only its
+   smaller sizes and the base-disjoint draw, not a reviewer that differs between experiments.
+9. **Retries and order** (correction 1 item 6): a run whose first audit comes from a retry is answered later than its
+   position; `eval/rq4.py` reports, per epoch and per batch, how many first audits came from a retry and from the
+   once-more pass and how many fell out of sequence order (counts only; it decides nothing).
 
 ### Row 9, continued (2026-11-22): pool 3 short; new cells by amendment 2 (option d)
 - **Why short:** third ask on the same 18 cells; 32 of 35 replies changed only a scaler; seed 0, temperature 0.2 and the
