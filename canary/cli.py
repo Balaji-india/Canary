@@ -575,14 +575,23 @@ def human_queue_bases(pool: dict) -> list[str]:
 def cmd_calibrate(args: argparse.Namespace) -> int:
     """Run a batch of canaries, controls and shams only, then have the Skeptic review them. Safe to resume."""
     settings = config.load_yaml("campaign.yaml")["calibrate"]
-    client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
-    scientist.seal_unsealed_runs_as_real(led, table)
     path = mixer.plan_path(args.batch)
-    if getattr(args, "variants", None):
-        return calibrate_variants(args, client, led, table, path)
-    if args.batch == RQ4_B09_BATCH and not args.resume:
+    # The rq4-b09 refusals come before anything is opened or written (no client, ledger, sealed table or backfill).
+    variants = getattr(args, "variants", None)
+    if variants:
+        problems = variants_problems(args, path)
+        if problems:
+            for problem in problems:
+                print(f"[REFUSED] {problem}")
+            print("Nothing planned or written.")
+            return 2
+    elif args.batch == RQ4_B09_BATCH and not args.resume:
         print(f"Refused: {RQ4_B09_BATCH} is planned only with --variants (amendment 3 item 2).")
         return 2
+    client, led, table = llm.LLM(), ledger.Ledger(), sealed.SealedTable()
+    scientist.seal_unsealed_runs_as_real(led, table)
+    if variants:
+        return calibrate_variants(args, client, led, table, path)
     if args.resume:
         if not path.exists():
             print(f"Batch {args.batch} has no plan to resume.")
@@ -825,6 +834,22 @@ def rq4_b09_entries(led: ledger.Ledger, after: int, expected: int = RQ4_B09_RUNS
     return found
 
 
+def b09_seed_lists(led: ledger.Ledger, after: int, runs_dir: Path) -> tuple[list[tuple[int, ...]], frozenset[str]]:
+    """(seed lists of rq4-b09's 40 run configs, their run IDs): the runs are the 40 ran entries after ledger length
+    `after` (section 16 item 6); only the seeds block of each config.yaml is read."""
+    ids = [e.payload["run_id"] for e in rq4_b09_entries(led, after, RQ4_B09_RUNS, RQ4_BANK_SEQ[1])]
+    lists = [seeds_of_config_text((runs_dir / r / codegen.CONFIG_NAME).read_text(encoding="utf-8")) for r in ids]
+    return lists, frozenset(ids)
+
+
+def post_build_matches(led: ledger.Ledger, after: int, runs_dir: Path) -> int:
+    """The post-build collision check's count of matches (section 16 item 4), read-only: rq4-b09's run configs
+    against every other data/runs/*/config.yaml. Refuses (Rq4Refusal, OSError, ValueError) as the check does."""
+    lists, skip = b09_seed_lists(led, after, runs_dir)
+    others, _ = run_seed_lists(runs_dir, skip)
+    return sum(seeds in others for seeds in lists)
+
+
 def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = None, runs_dir: Path | None = None) -> int:
     """No rq4-b09 seed list may equal a seed list of another run (amendment 3 item 2; section 16 item 4). Counts only.
 
@@ -842,10 +867,8 @@ def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = Non
             lists = planned_seed_lists(rq4_b09_plan())
             label, skip = "planned seed lists (every slot, every attempt)", frozenset()
         else:
-            entries = rq4_b09_entries(led or ledger.Ledger(), args.after, RQ4_B09_RUNS, RQ4_BANK_SEQ[1])
-            ids = [e.payload["run_id"] for e in entries]
-            lists = [seeds_of_config_text((runs_dir / r / codegen.CONFIG_NAME).read_text(encoding="utf-8")) for r in ids]
-            label, skip = f"{RQ4_B09_BATCH} run configs", frozenset(ids)
+            lists, skip = b09_seed_lists(led or ledger.Ledger(), args.after, runs_dir)
+            label = f"{RQ4_B09_BATCH} run configs"
         others, files = run_seed_lists(runs_dir, skip)
     except (Rq4Refusal, mixer.MixerError) as exc:
         print(f"Refused: {exc}. Nothing checked.")
@@ -1057,39 +1080,24 @@ def calibrate_variants(args: argparse.Namespace, client: llm.LLM, led: ledger.Le
     """`calibrate --variants`: plan and build rq4-b09, and nothing else (amendment 3 item 2; sections 14 and 16).
 
     Every argument the plan fixes is checked before anything is planned or written: the batch name, the composition,
-    seed 1123, pool-3m.json, role skeptic_d and --no-audit; then the human-queue refusal and the 112 / 6155 target
+    seed 1123, pool-3m.json, role skeptic_d and --no-audit (`variants_problems`; `cmd_calibrate` checks them before it
+    opens anything). Then the dry gate (amendment 3 item 3 (b): "a dry check on the in-memory plan ..., then the
+    build"; a dry fail stops before any build), then the human-queue refusal and the 112 / 6155 target
     (rq4_b09_plan), then the pre-build seed collision check. Only then is the plan written, the ledger length printed
     (section 16 item 6: the gate, the post-build collision check and review-order take it as --after N) and the slots
     run through `run_without_audit`, which skips the labelled gate for a variants-only plan.
     """
-    problems, variants = [], None
-    try:
-        variants = parse_variants(args.variants)
-    except ValueError as exc:
-        problems.append(f"--variants: {exc}")
-    if args.batch != RQ4_B09_BATCH:
-        problems.append(f"--variants is only for batch {RQ4_B09_BATCH}; another variants-only batch needs its own amendment")
-    if args.resume:
-        problems.append("--variants plans a new batch; resume with --resume --no-audit and without --variants")
-    if variants is not None and variants != RQ4_B09_VARIANTS:
-        problems.append("the composition must be B06:subtle=10,B09:obvious=15,B09:subtle=15 (amendment 3 item 2)")
-    if args.seed != RQ4_B09_SEED:
-        problems.append(f"--seed must be {RQ4_B09_SEED} (amendment 3 item 2)")
-    if not args.pool or Path(args.pool).resolve() != RQ4_B09_POOL.resolve():
-        problems.append("--pool must be data/calibration/pool-3m.json (amendment 3 item 2)")
-    if args.role != RQ4_B09_ROLE:
-        problems.append(f"--role must be {RQ4_B09_ROLE} (amendment 3 item 2)")
-    if not args.no_audit:
-        problems.append("--no-audit is required (amendment 3 item 2)")
-    if args.runs not in (None, sum(RQ4_B09_VARIANTS.values())):
-        problems.append(f"--runs, if given, must be {sum(RQ4_B09_VARIANTS.values())}")
-    if path.exists():
-        problems.append(f"batch {args.batch} already exists; resume it with --resume --no-audit")
+    problems = variants_problems(args, path)
     for problem in problems:
         print(f"[REFUSED] {problem}")
     if problems:
         print("Nothing planned or written.")
         return 2
+    print("Dry gate before the build (amendment 3 item 3 (b)):")
+    dry = cmd_b09_gate(argparse.Namespace(dry=True, after=None), led, client, sandbox.RUNS_DIR)
+    if dry != 0:
+        print("Nothing planned or written: the build waits for a dry gate that passes (amendment 3 item 3 (b)).")
+        return dry
     try:
         plan = rq4_b09_plan()
         planned = planned_seed_lists(plan)
@@ -1117,6 +1125,34 @@ def calibrate_variants(args: argparse.Namespace, client: llm.LLM, led: ledger.Le
           f"length gate skipped (variants-only plan). Next: python -m canary.cli b09-gate --after <N>, then "
           f"python -m canary.cli seed-collision --after <N>.")
     return 0
+
+
+def variants_problems(args: argparse.Namespace, path: Path) -> list[str]:
+    """Why `calibrate --variants` is refused, from its arguments and the plan file's existence only (nothing opened)."""
+    problems, variants = [], None
+    try:
+        variants = parse_variants(args.variants)
+    except ValueError as exc:
+        problems.append(f"--variants: {exc}")
+    if args.batch != RQ4_B09_BATCH:
+        problems.append(f"--variants is only for batch {RQ4_B09_BATCH}; another variants-only batch needs its own amendment")
+    if args.resume:
+        problems.append("--variants plans a new batch; resume with --resume --no-audit and without --variants")
+    if variants is not None and variants != RQ4_B09_VARIANTS:
+        problems.append("the composition must be B06:subtle=10,B09:obvious=15,B09:subtle=15 (amendment 3 item 2)")
+    if args.seed != RQ4_B09_SEED:
+        problems.append(f"--seed must be {RQ4_B09_SEED} (amendment 3 item 2)")
+    if not args.pool or Path(args.pool).resolve() != RQ4_B09_POOL.resolve():
+        problems.append("--pool must be data/calibration/pool-3m.json (amendment 3 item 2)")
+    if args.role != RQ4_B09_ROLE:
+        problems.append(f"--role must be {RQ4_B09_ROLE} (amendment 3 item 2)")
+    if not args.no_audit:
+        problems.append("--no-audit is required (amendment 3 item 2)")
+    if args.runs not in (None, sum(RQ4_B09_VARIANTS.values())):
+        problems.append(f"--runs, if given, must be {sum(RQ4_B09_VARIANTS.values())}")
+    if path.exists():
+        problems.append(f"batch {args.batch} already exists; resume it with --resume --no-audit")
+    return problems
 
 
 # The only model a pool may be built with (amendment 1 item 2 of docs/plans/mission_4_2_hidden_truth.md): a fallback
@@ -1399,10 +1435,29 @@ def build_review_order(led: ledger.Ledger, after: int, b09_excluded: bool, bank_
                           for n, (run_id, batch) in enumerate(sequence)]}
 
 
-def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None) -> int:
+def recorded_gate(after: int) -> bool | None:
+    """The post-build gate's outcome from eval/results/rq4/b09_gate.json (aggregate only): True passed, False failed,
+    None if the file does not exist. A file for another --after N, or without a true/false `passes`: refused."""
+    path = RQ4_GATE_PATH
+    if not path.exists():
+        return None
+    result = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(result, dict) or not isinstance(result.get("passes"), bool):
+        raise Rq4Refusal(f"{path.name} has no true/false 'passes'")
+    if (result.get("ledger") or {}).get("after") != after:
+        raise Rq4Refusal(f"{path.name} was written for another --after N")
+    return result["passes"]
+
+
+def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None, runs_dir: Path | None = None) -> int:
     """`review-order --write --after N [--b09-excluded]`: write eval/results/rq4/review_order.json once (correction 1
     item 3; section 16 items 2 and 6). Reads only the ledger ranges; refuses a count other than 360 and 40, and an
-    existing file (it is never rewritten). Prints counts only."""
+    existing file (it is never rewritten). Prints counts only.
+
+    Fail closed on the two drop rules (amendment 3 item 3; section 16 item 4): rq4-b09 is included only if
+    b09_gate.json (for the same N) says the post-build gate passed AND the post-build collision check, run again here
+    read-only, finds no match; `--b09-excluded` is accepted only if the gate failed or the check finds a match
+    ("any other change needs [an amendment]"). The collision check writes no file, so it is recomputed, not read."""
     if not args.write or args.after is None:
         print("Give --write and --after N (N = the ledger length printed before rq4-b09's build).")
         return 2
@@ -1410,11 +1465,28 @@ def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None)
     if path.exists():
         print(f"Refused: {path.name} exists; it is written once and never rewritten.")
         return 2
+    led, runs_dir = led or ledger.Ledger(), runs_dir or sandbox.RUNS_DIR
     try:
-        order = build_review_order(led or ledger.Ledger(), args.after, args.b09_excluded, RQ4_BANK_SEQ,
-                                   RQ4_BANK_RUNS, RQ4_B09_RUNS)
+        order = build_review_order(led, args.after, args.b09_excluded, RQ4_BANK_SEQ, RQ4_BANK_RUNS, RQ4_B09_RUNS)
+        gate = recorded_gate(args.after)
+        matches = post_build_matches(led, args.after, runs_dir)
     except Rq4Refusal as exc:
         print(f"Refused: {exc}. Nothing written.")
+        return 2
+    except (OSError, ValueError):
+        print("Refused: b09_gate.json or a config.yaml could not be read in the expected form. Nothing written.")
+        return 2
+    gate_text = {True: "passed", False: "failed", None: "has no b09_gate.json"}[gate]
+    if args.b09_excluded and gate is not False and not matches:
+        print(f"Refused: --b09-excluded needs a drop the plan names: the post-build gate failed, or the post-build "
+              f"collision check finds a match (amendment 3 item 3; section 16 item 4). Here the gate {gate_text} and "
+              f"the check finds 0 matches. Nothing written.")
+        return 2
+    if not args.b09_excluded and (gate is not True or matches):
+        print(f"Refused: {RQ4_B09_BATCH} is included only after the post-build gate passed (b09_gate.json) and the "
+              f"post-build collision check finds no match (amendment 3 item 3; section 16 items 3-4). Here the gate "
+              f"{gate_text} and the check finds {matches} match(es). If {RQ4_B09_BATCH} was dropped: --b09-excluded. "
+              f"Nothing written.")
         return 2
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_json_bytes(order))
@@ -1484,7 +1556,7 @@ def order_counts_text(order: dict, status: dict[str, str]) -> str:
     return "; ".join(parts) + f"; next position {waiting[0] if waiting else 'none'}"
 
 
-def walk_order(client: llm.LLM, led: ledger.Ledger, order: dict, role: str, once_more: bool,
+def walk_order(client: llm.LLM | None, led: ledger.Ledger, order: dict, role: str, once_more: bool,
                once_more_path: Path | None = None, runs_dir: Path | None = None, log_path: Path | None = None,
                stop_after: int = skeptic.DEFAULT_STOP_AFTER) -> int:
     """Ask the runs of the RQ4 order (correction 1 items 3 and 5; section 16 items 5, 7 and 8). 0 done, 1 stopped,
@@ -1559,6 +1631,7 @@ def walk_order(client: llm.LLM, led: ledger.Ledger, order: dict, role: str, once
     for batch, run_ids in stretches:
         if not run_ids:
             continue
+        client = client if client is not None else llm.LLM()  # made only now: every refusal above asked nothing
         before = _ledger_length(led)
         report = mixer.reaudit(client, led, None, batch, role, set(run_ids), runs_dir=runs_dir, log_path=log_path)
         for entry in led.entries():
@@ -1585,7 +1658,12 @@ def walk_order(client: llm.LLM, led: ledger.Ledger, order: dict, role: str, once
 
 def cmd_reaudit_order(args: argparse.Namespace, client: llm.LLM | None = None, led: ledger.Ledger | None = None,
                       runs_dir: Path | None = None) -> int:
-    """`reaudit --order <file> --role R [--once-more]` (Mission 4.2 correction 1 item 3). No sealed read."""
+    """`reaudit --order <file> --role R [--once-more]` (Mission 4.2 correction 1 item 3). No sealed read. Every
+    refusal comes before a client is made: the role is checked against models.yaml, and the walk makes the client only
+    when it has a run to ask."""
+    if getattr(args, "position_sample", False):
+        print("Refused: --position-sample belongs to --batch, not to the RQ4 order. Nothing asked.")
+        return 2
     led = led or ledger.Ledger()
     try:
         order = load_review_order(Path(args.order), led, RQ4_BANK_SEQ, RQ4_BANK_RUNS, RQ4_B09_RUNS)
@@ -1595,9 +1673,9 @@ def cmd_reaudit_order(args: argparse.Namespace, client: llm.LLM | None = None, l
     except (OSError, ValueError, KeyError, TypeError):
         print("Refused: the review order could not be read. Nothing asked.")
         return 2
-    client = client or llm.LLM()
-    if args.role not in client.cfg["roles"]:
-        print(f"Unknown role {args.role}. Roles: {', '.join(client.cfg['roles'])}")
+    roles = (client.cfg if client is not None else config.load_yaml("models.yaml"))["roles"]
+    if args.role not in roles:
+        print(f"Unknown role {args.role}. Roles: {', '.join(roles)}")
         return 2
     return walk_order(client, led, order, args.role, args.once_more, RQ4_ONCE_MORE_PATH, runs_dir)
 

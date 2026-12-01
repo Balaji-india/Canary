@@ -158,6 +158,7 @@ def test_calibrate_variants_refuses_every_other_argument_and_writes_nothing(vari
 
 
 def test_a_target_other_than_the_banks_is_refused_and_nothing_is_written(variants_world, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "cmd_b09_gate", lambda *a, **k: 0)  # the dry gate passes (its own tests: test_rq4_gate)
     monkeypatch.setattr(cli, "run_without_audit", lambda *a, **k: pytest.fail("built"))
     assert calibrate(variants_world, variants_args()) == 2  # the fake pool's target is not 112 / 6155
     assert "not the bank's 112 and 6155" in capsys.readouterr().out and not variants_world["path"].exists()
@@ -167,13 +168,46 @@ def test_calibrate_variants_prints_the_ledger_length_before_the_first_slot(varia
     monkeypatch.setattr(cli, "RQ4_B09_TARGET", cli.plan_variants("x", cli.RQ4_B09_VARIANTS, POOL, 1123,
                                                                  "skeptic_d")["length_target"])
     variants_world["led"].pad(7)
-    order = []
+    order, dry = [], []
+    monkeypatch.setattr(cli, "cmd_b09_gate", lambda args, led, client, runs: dry.append(args) or print("DRY GATE") or 0)
     monkeypatch.setattr(cli, "run_without_audit", lambda client, plan, led, table: order.append(
         capsys.readouterr().out) or {"ran": 40, "skipped": 0, "length_check": None})
     assert calibrate(variants_world, variants_args()) == 0
     assert "Pre-build seed collision check: " in order[0] and "Ledger length before the build: 7" in order[0]
+    assert order[0].index("DRY GATE") < order[0].index("Pre-build seed collision check")  # dry gate, then the check
+    assert [(a.dry, a.after) for a in dry] == [(True, None)]
     plan = json.loads(variants_world["path"].read_text(encoding="utf-8"))
     assert plan["variants_only"] and plan["no_audit"] and plan["seed"] == 1123 and plan["pool"] == "pool.json"
+
+
+@pytest.mark.parametrize("code", [1, 2])
+def test_a_dry_gate_that_does_not_pass_stops_the_build_and_nothing_is_written(variants_world, capsys, monkeypatch,
+                                                                              code):
+    """Amendment 3 item 3 (b): a dry check, then the build; a dry fail stops before any build (1 failed, 2 refused)."""
+    monkeypatch.setattr(cli, "cmd_b09_gate", lambda *a, **k: code)
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: pytest.fail("planned after the dry gate"))
+    monkeypatch.setattr(cli, "run_without_audit", lambda *a, **k: pytest.fail("built"))
+    assert calibrate(variants_world, variants_args()) == code
+    assert "the build waits for a dry gate that passes" in capsys.readouterr().out
+    assert not variants_world["path"].exists()
+
+
+@pytest.mark.parametrize("change", [dict(seed=1122), dict(role="skeptic_a"), dict(variants="B09:obvious=40"),
+                                    dict(variants=None, runs=40)])
+def test_cmd_calibrate_refuses_rq4_b09_before_opening_anything(change, monkeypatch, capsys, tmp_path):
+    """No client, ledger, sealed table or backfill before an rq4-b09 refusal."""
+    for module, name in ((cli.llm, "LLM"), (cli.ledger, "Ledger"), (cli.sealed, "SealedTable"),
+                         (cli.scientist, "seal_unsealed_runs_as_real")):
+        monkeypatch.setattr(module, name, lambda *a, **k: pytest.fail("opened before the refusal"))
+    monkeypatch.setattr(cli.mixer, "plan_path", lambda batch: tmp_path / f"{batch}.json")
+    assert cli.cmd_calibrate(variants_args(**change)) == 2
+    assert "REFUSED" in capsys.readouterr().out.upper()
+
+
+def test_the_pre_build_check_opens_no_sealed_file(planned, tmp_path, monkeypatch, no_sealed_reads):
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: planned)
+    write_config(tmp_path, "old-1", [1, 2, 3])
+    assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 0
 
 
 def test_plain_calibrate_of_rq4_b09_is_refused_without_variants(monkeypatch, capsys):

@@ -29,6 +29,11 @@ def order_world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "RQ4_B09_RUNS", B09)
     monkeypatch.setattr(cli, "RQ4_ORDER_PATH", tmp_path / "rq4" / "review_order.json")
     monkeypatch.setattr(cli, "RQ4_ONCE_MORE_PATH", tmp_path / "rq4" / "once_more.json")
+    monkeypatch.setattr(cli, "RQ4_GATE_PATH", tmp_path / "rq4" / "b09_gate.json")
+    runs = tmp_path / "runs"  # the seeds blocks the post-build collision check reads again in review-order
+    for n, run_id in enumerate([f"z{n}" for n in range(B09)] + ["k00", "older"]):
+        write_seeds(runs, run_id, [700 + n, 800 + n])
+    write_gate(tmp_path / "rq4" / "b09_gate.json", True, after)
     script: dict[str, list[str]] = {}
     calls: list[tuple[str, list[str]]] = []
 
@@ -68,7 +73,20 @@ def order_world(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mixer, "reaudit", fake_reaudit)
     monkeypatch.setattr(mixer, "_log", lambda path, message: print(message))
-    return {"led": led, "after": after, "script": script, "calls": calls, "tmp": tmp_path}
+    return {"led": led, "after": after, "script": script, "calls": calls, "tmp": tmp_path, "runs": runs}
+
+
+def write_seeds(runs, run_id, seeds):
+    """A config.yaml whose seeds block is written as codegen writes it (only that block is read here)."""
+    (runs / run_id).mkdir(parents=True, exist_ok=True)
+    (runs / run_id / "config.yaml").write_text("dataset: wine\nseeds:\n" + "".join(f"- {s}\n" for s in seeds) +
+                                               "test_size: 0.25\n", encoding="utf-8")
+
+
+def write_gate(path, passes, after):
+    """b09_gate.json as cmd_b09_gate writes it, reduced to what review-order reads."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(cli._json_bytes({"ledger": {"bank_seq": [11, 0], "after": after}, "passes": passes}))
 
 
 def expected_sequence():
@@ -78,7 +96,7 @@ def expected_sequence():
 
 def write_order(world, excluded=False):
     args = argparse.Namespace(write=True, after=world["after"], b09_excluded=excluded)
-    return cli.cmd_review_order(args, world["led"])
+    return cli.cmd_review_order(args, world["led"], world["runs"])
 
 
 def walk(world, once_more=False):
@@ -121,6 +139,7 @@ def test_the_writer_refuses_wrong_counts(order_world, monkeypatch, capsys):
 
 
 def test_the_bank_only_case(order_world):
+    write_gate(cli.RQ4_GATE_PATH, False, order_world["after"])  # dropped: the post-build gate failed
     assert write_order(order_world, excluded=True) == 0
     order = json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))
     assert [p["run_id"] for p in order["positions"]] == [f"k{n:02d}" for n in range(BANK)]
@@ -261,6 +280,66 @@ def test_a_ledger_that_no_longer_matches_the_counts_is_refused(order_world, caps
     order_world["led"].add_run("late")
     args = argparse.Namespace(order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", once_more=False)
     assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2 and "3 ran entries follow" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("gate, collide, excluded, code, words", [
+    (None, False, False, 2, "has no b09_gate.json"),  # included without a gate file
+    (False, False, False, 2, "the gate failed"),  # included after a failed gate
+    (True, True, False, 2, "finds 1 match"),  # included although the collision check finds a match
+    (True, False, True, 2, "--b09-excluded needs a drop the plan names"),  # excluded with no reason
+    (None, False, True, 2, "--b09-excluded needs a drop the plan names"),
+    (True, False, False, 0, "rq4-b09 included"),
+    (False, False, True, 0, "rq4-b09 excluded"),  # the gate failed
+    (True, True, True, 0, "rq4-b09 excluded"),  # the post-build collision check found a match
+    (None, True, True, 0, "rq4-b09 excluded")])
+def test_the_writer_follows_the_two_drop_rules(order_world, capsys, no_sealed_reads, gate, collide, excluded, code,
+                                               words):
+    """Section 13 item 3 and section 16 items 3-4: included only after a passed gate and no collision; excluded only
+    after a failed gate or a collision. A refusal writes nothing."""
+    cli.RQ4_GATE_PATH.unlink()
+    if gate is not None:
+        write_gate(cli.RQ4_GATE_PATH, gate, order_world["after"])
+    if collide:
+        write_seeds(order_world["runs"], "another-batch", [701, 801])  # z1's seed list
+    assert write_order(order_world, excluded=excluded) == code
+    assert words in capsys.readouterr().out
+    assert cli.RQ4_ORDER_PATH.exists() == (code == 0)
+
+
+def test_the_writer_refuses_a_gate_file_for_another_n_or_without_passes(order_world, capsys):
+    write_gate(cli.RQ4_GATE_PATH, True, order_world["after"] - 1)
+    assert write_order(order_world) == 2 and "another --after N" in capsys.readouterr().out
+    cli.RQ4_GATE_PATH.write_bytes(cli._json_bytes({"ledger": {"after": order_world["after"]}, "passes": "yes"}))
+    assert write_order(order_world) == 2 and "no true/false 'passes'" in capsys.readouterr().out
+    assert not cli.RQ4_ORDER_PATH.exists()
+
+
+def test_reaudit_order_refuses_before_a_client_is_made(order_world, monkeypatch, capsys, no_sealed_reads):
+    """Unknown role, --position-sample, and the walk's own refusals: nothing asked and no client made."""
+    write_order(order_world)
+    monkeypatch.setattr(llm, "LLM", lambda *a, **k: pytest.fail("made a client"))
+    base = dict(batch=None, order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", once_more=False, position_sample=False,
+                seed=0)
+    assert cli.cmd_reaudit_order(argparse.Namespace(**{**base, "role": "nobody"}), led=order_world["led"]) == 2
+    assert cli.cmd_reaudit_order(argparse.Namespace(**{**base, "position_sample": True}), led=order_world["led"]) == 2
+    assert cli.cmd_reaudit_order(argparse.Namespace(**{**base, "once_more": True}), led=order_world["led"]) == 2
+    out = capsys.readouterr().out
+    assert "Unknown role nobody" in out and "--position-sample belongs to --batch" in out and "not asked yet" in out
+    assert not order_world["calls"] and not cli.RQ4_ONCE_MORE_PATH.exists()
+
+
+def test_reaudit_order_and_the_once_more_pass_open_no_sealed_file(order_world, monkeypatch, no_sealed_reads):
+    """The spy covers the command path (cmd_reaudit -> cmd_reaudit_order -> walk), the plain walk and --once-more."""
+    write_order(order_world)
+    order_world["script"]["k03"] = ["other"]
+    monkeypatch.setattr(ledger, "Ledger", lambda *a, **k: order_world["led"])
+    made = []
+    monkeypatch.setattr(llm, "LLM", lambda *a, **k: made.append(1) or object())  # the fake reaudit never uses it
+    base = dict(batch=None, order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", position_sample=False, seed=0)
+    assert cli.cmd_reaudit(argparse.Namespace(**base, once_more=False)) == 0
+    assert cli.cmd_reaudit(argparse.Namespace(**base, once_more=True)) == 0
+    assert asked(order_world) == expected_sequence() + ["k03"] and cli.RQ4_ONCE_MORE_PATH.exists()
+    assert made == [1, 1]  # one client per command run, made at its first ask
 
 
 def test_reaudit_needs_exactly_one_of_batch_and_order(capsys):

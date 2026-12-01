@@ -190,6 +190,14 @@ def test_the_dry_check_prints_only_and_writes_nothing(gate_world, monkeypatch, c
     assert not gate_world["out"].exists() and not gate_world["out"].parent.exists()
 
 
+def test_the_dry_check_opens_no_sealed_file(gate_world, monkeypatch, no_sealed_reads):
+    """The real in-memory plan from the (fake) pool; only the script rendering is replaced, to stay fast."""
+    target = cli.plan_variants("x", cli.RQ4_B09_VARIANTS, POOL, 1123, "skeptic_d")["length_target"]
+    monkeypatch.setattr(cli, "RQ4_B09_TARGET", target)
+    monkeypatch.setattr(mixer, "dry_rows", lambda plan: dry_rows(3, n=len(plan["slots"])))
+    assert gate(gate_world, dry=True, after=None) == 0
+
+
 def test_dry_or_after_is_required(gate_world, capsys):
     assert gate(gate_world, dry=True) == 2 and gate(gate_world, after=None) == 2
 
