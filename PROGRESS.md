@@ -53,8 +53,9 @@ Claude updates this at the end of every mission. If a mission stops early, write
 - [ ] 4.2 Hidden-truth validation (RQ4)
   - Designed 2026-11-15 (`docs/plans/mission_4_2_hidden_truth.md`), not locked. Bank `rq4-bank-1` built 2026-11-23
     (row 9; 360 runs on `pool-3m.json`, not audited). Row 10: Part A done, amendment 3 (`55ec90e`), correction 1
-    (`0952a0a`, `1820a22`) and correction 2 (`5a51cc1`, `a844629`) committed, B1 done (`0c4dd4c`, `power.json`);
-    B2 next. See "Row 10" below.
+    (`0952a0a`, `1820a22`) and correction 2 (`5a51cc1`, `a844629`) committed, B1 done (`0c4dd4c`, `power.json`).
+    B2 done 2026-11-30 to 2026-12-02 with corrections 3-5 (`835047b` ... `27d26a8`, pushed); `rq4-b09` not built.
+    B3 (student's window) next, after the demo frontend. See "Row 10 B2" and "Row 10" below.
 - [ ] 4.3 Control chart and drift alarms
   - Designed 2026-11-15 (`docs/plans/mission_4_3_drift.md`), not built.
   - **Sitting 1 done (2026-11-21):** steps 1-3 built (`canary/drift.py`; `--demo` fires R1, R2, R3 once each;
@@ -109,14 +110,150 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **M9 Stretch:** novelty auditor · more domains · cloud Scientist · tree search
 
 ## In progress
-**Current focus:** build-order row 10 (RQ4 code and lock, with the variants-only option for `rq4-b09` under its own
-amendment).
+**Current focus:** a demo frontend for the 2026-12-15 one-to-one judging; then build-order row 10 (RQ4 code and
+lock) from B3.
 
-**Stopped at:** row 10 B1 DONE (`0c4dd4c`, pushed; `origin/main` at `a844629`). NEXT: B2 (`canary/cli.py`: the
-variants-only planner, the unlabelled gate with its dry mode, the collision check, the sentinel pass label and limit,
-`open-epoch`, `review-order --write`, `reaudit --order` with `--once-more`, the `--batch` refusal), waiting for the
-student's "go". See "Row 10" below. `rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or
-printed before its review.
+**Stopped at:** row 10 B2 DONE and pushed (`27d26a8`; `origin/main` at `27d26a8`). NEXT: a demo frontend for the
+2026-12-15 one-to-one judging that shows only finished and already-analysed work (never `rq4-bank-1` or anything
+blind), starting with a read-only design session. Then B3 in the student's window (first confirm the Google Drive
+copies of the 2026-11-23 backups and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried
+forward. `rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Row 10 B2 (2026-11-30 to 2026-12-02, Opus): correction 3, Part T, B2 parts 1-4, /challenge, corrections 4-5
+Facts from `git log`, plan sections 16-18 (`docs/plans/mission_4_2_hidden_truth.md`) and the six B2 printouts (outside
+the repo, in the student's home folder: `b2_printout.txt`, `b2_challenge_printout.txt`, `b2_corr4_plan_printout.txt`,
+`b2_corr4_build_printout.txt`, `b2_corr5_plan_printout.txt`, `b2_corr5_build_printout.txt`). No review of
+`rq4-bank-1`, no sealed read, no per-run truth, no ledger write, no model or cloud call, no batch, no tag; `rq4-b09` is
+not built. Only `canary/cli.py`, test files and the plan file changed (`mixer.py`, `skeptic.py`, `blinding.py`,
+`prompts.py`, `llm.wire_schema`, `llm._sha256_json`, `review_tasks.build` untouched). Both lock checks OK at the start
+and end of every part. All commits pushed (`origin/main` = `27d26a8`).
+- **Correction 3** (`835047b`, 2026-11-30, plan section 16, B2 details). **Attribution (plan):** items 1-3 and 5-9
+  (O1-O3, O5-O8 and the `open-epoch` readings) proposed by Claude Code on 2026-11-30 and accepted by the student on
+  2026-11-30; item 3's write-once rule and item 4 (the pre-build check and the drop rule) added by the student on
+  2026-11-30; all before any review and before `rq4-b09` exists.
+  - O1 (item 1): `rescore --sample` gets `--pass opening|closing` and `--limit N` (runs per call, per role); records in
+    `data/rescore/ceiling-ext.sentinel-<pass>.jsonl`, each with `"pass"`; `ceiling-ext.repeat.jsonl` never touched.
+  - O2 (item 2): `review-order --write --b09-excluded` writes the bank-only file (`rq4-b09: excluded (amendment 3 item
+    3)`) and still checks that exactly 40 `ran` entries follow `--after N`.
+  - O3 (item 3): the post-build gate writes `eval/results/rq4/b09_gate.json`, aggregate only, written once; the dry
+    check prints only.
+  - O4 (item 4): the seed collision check runs twice: pre-build (every planned slot and fallback attempt; a match stops
+    the build) and post-build (the 40 configs against every other `data/runs/*/config.yaml`; a match drops `rq4-b09`
+    as a whole); seeds block only, counts only, exit 1 on a match. B3 order: dry gate, pre-build check, build,
+    post-build gate, post-build check, then the rest.
+  - O5 (item 5): once no position is "not asked yet" (a), or once `eval/results/rq4/once_more.json` exists (b), a plain
+    `reaudit --order` asks nothing; only `--once-more` continues.
+  - O6 (item 6): `calibrate --variants` prints `Ledger length before the build: N` before the first slot; the gate,
+    the collision check and `review-order` take `--after N` and refuse unless exactly 40 `ran` entries follow N.
+  - O7 (item 7): runs without results (3 of the bank's 360 `ran` entries): the gate leaves them out and counts them;
+    the walk labels them "crashed" and sends them to the graveyard via `skeptic.audit_pending`; B4 fixes how
+    `eval/rq4.py` treats them.
+  - O8 (item 8): "counts only" holds for the walk's own lines; `mixer.reaudit`'s progress lines still print each
+    verdict (`mixer.py` frozen; accepted as existing behaviour).
+  - `open-epoch` readings (item 9): the last line of `data/drift/identity.jsonl` must have role `skeptic_d`, epoch = the
+    current one, why "the server model differs", expected = the current `model_identity`, and seen = `--server-model`
+    (non-empty); `--reason` must not be empty. Item 10: wording of section 15 item 1 only (1196 files searched in
+    all, 1095 of them `data/runs/*/config.yaml`).
+- **Part T** (`b288411`, 2026-11-30): 5 tests moved to the slow set. Rule: by `pytest -q --durations`, slowest first,
+  each over 0.3 s, never a test in a file on either lock's frozen list (neither list holds a test file), the `slow`
+  marker the only change (for a parametrized test, `pytest.param(..., marks=pytest.mark.slow)` on the one slow case),
+  moved until the median of 3 runs alone was under 28 s. Baseline medians of 3 runs:
+  1. `tests/test_rq4_power_bank.py::test_power_json_holds_every_item_5_field_and_the_same_seed_gives_the_same_bytes`
+     1.15 s
+  2. `tests/test_tripwires_locked.py::test_the_run_once_writes_the_result_and_refuses_a_second[tripwire-test-1]` 0.64 s
+  3. `tests/test_identity.py::test_ollama_digest_from_the_model_list_and_unreachable_fails_closed` 0.50 s
+  4. `tests/test_skeptic.py::test_reviewer_code_never_mentions_run_types[skeptic.py]` 0.41 s
+  5. `tests/test_baseline_guard_guards.py::test_no_identifier_or_text_the_saboteur_adds_appears_in_the_guard` 0.40 s
+
+  `pytest -q` median 32.11 s before, 27.46 s after (1218 passed); `pytest -m slow` 278 passed, 3 skipped, 0 failed.
+  Since then `pytest -m slow` runs at every step end and before every push. The time rule: see Decisions (2026-12-01).
+- **B2 part 1** (`d5bad18`): `calibrate --variants`, for `rq4-b09` only (seed 1123, `pool-3m.json`, role `skeptic_d`,
+  B06 subtle 10 + B09 obvious 15 + B09 subtle 15, `--no-audit`, 40 runs, target 112 lines / 6155 characters; every
+  other value refused before anything is planned). The one-generator planner `plan_variants` (correction 1 item 1:
+  one `random.Random(seed)` in `plan_batch`'s order; no clean slot, no decoy); the labelled length gate skipped for a
+  variants-only plan (amendment 3 item 2); a plain `calibrate --batch rq4-b09` refused. `seed-collision --dry` /
+  `--after N` (seeds block read as text, no YAML parser, counts only, exit 1 on a match). `tests/test_rq4_variants.py`
+  (27) and `tests/rq4_fakes.py` (fake ledger, `no_sealed_reads` spy).
+- **B2 part 2** (`ed4432a`): `b09-gate --dry` / `--after N`, the unlabelled gate: groups by batch only (bank = 360
+  `ran` entries at seq 3593-4672, `rq4-b09` = 40 after N); `line_count` and `char_count` gate (base-level 90% AUC
+  interval contains 0.5), `statement_count` and `helper_chars` information only; after the build, 0 prompts too large
+  for `skeptic_d`; runs without results left out and counted; dry mode prints only; post-build writes
+  `b09_gate.json` once (LF), pass or fail. `tests/test_rq4_gate.py` (11).
+- **B2 part 3** (`d0979d4`): `rescore --sample --pass opening|closing --limit N` (O1; refused before any client unless
+  exactly `--batch ceiling-ext --reviewer skeptic_d --sample 20 --seed 1112`); `open-epoch --role skeptic_d
+  --server-model S --reason T` writes `<role>-e<N+1>` through `ledger.open_epoch`, with the item-9 refusals.
+  `tests/test_rq4_sentinel_epoch.py` (24).
+- **B2 part 4** (`12d6bcf`): `review-order --write --after N [--b09-excluded]` (block k = bank positions 9k..9k+8,
+  then `rq4-b09` position k; position, run ID and batch only; written once, LF); `reaudit --order FILE --role R
+  [--once-more]` (file bytes must equal the order rebuilt from the ledger; one `mixer.reaudit` call per same-batch
+  stretch with `table=None`; stops at any stop kind and at 3 server failures in a row across stretches; a crashed run
+  to the graveyard once; the O5 rules; `once_more.json` written once); `reaudit --batch` refused for both RQ4 batches.
+  `tests/test_rq4_order.py` (21).
+- **/challenge fixes** (`04488b7`, 2026-12-01):
+  - F1: `review-order --write` checked only the counts. Now, without `--b09-excluded`, it needs `b09_gate.json` (same
+    N) saying passed and 0 post-build collision matches (recomputed read-only); with it, a failed gate or a match.
+  - F2: `calibrate` opened the client, ledger and sealed table, and ran `scientist.seal_unsealed_runs_as_real`, before
+    the `--variants` refusals; now they come before anything is opened.
+  - F3: `calibrate --variants` now runs the dry gate itself before planning and refuses on a fail or a refusal.
+  - F4: `reaudit --order` made the client before its refusals; now the role is checked against `models.yaml` and the
+    client is made at the first ask; `--position-sample` with `--order` is refused.
+  - Spy tests added (no sealed read): `b09-gate --dry`, `seed-collision --dry`, the `reaudit` command path,
+    `--once-more`, and `review-order` with `--b09-excluded` (all 9 drop-rule cases).
+  - Not real, no change: point 3 (runs with one and two failure records asked again: the test states the rule), point 4
+    (no prompt count in the dry gate: no prompt exists before the build; a reading), point 5 (the variants-only skip's
+    citations are right).
+  - Its two STOP proposals (A1 interrupted build, A2 closed range) became correction 4.
+- **Correction 4** (`ab5c828`, 2026-12-01, plan section 17). **Attribution (plan):** items 1-7 proposed by Claude Code
+  on 2026-12-01 in the row-10 B2 /challenge (its A1 = items 1-4, A2 = items 5-7) and accepted by the student on
+  2026-12-01; item 6's rule that the recorded last seq is rebuilt from the ledger and never trusted added by the
+  student on 2026-12-01.
+  1. An interrupted build is finished only with `calibrate --batch rq4-b09 --resume --no-audit`, with no other `ran`
+     writer in between; N stays the one printed before slot 0 (if not recorded: the last entry before the
+     campaign.log line "batch rq4-b09: 40 slots, 40 to run (no audit)", checked read-only).
+  2. A run folder with no `ran` entry is not a run: the post-build check and `review-order`'s recheck leave it out and
+     print counts; a match with it does not drop `rq4-b09`; the pre-build check is unchanged.
+  3. If the build cannot reach exactly 40 `ran` entries after N, `rq4-b09` is dropped as a whole, and
+     `review-order --write --after N --b09-excluded` accepts that count as the reason.
+  4. For B4: `eval/rq4.py`'s membership check counts only runs with a `ran` entry; a sealed row without one is listed
+     by count as "interrupted, never a run".
+  5. `review_order.json` records `ranges.rq4-b09` = {`after_ledger_length` N, `ledger_seq` [N+1, last], `ran` count}.
+  6. Every later membership check (the walk, B4, B5) uses the two closed ranges, rebuilds last from the ledger and
+     refuses if it differs; `ran` entries written after last do not affect them.
+  7. The B3 commands keep "exactly 40 `ran` entries after N"; from the start of the build until `review-order
+     --write`, no other command may write a `ran` entry.
+- **Correction 4 build** (`91624e1`, 2026-12-02): items 2, 3, 5 and 6 built in `canary/cli.py` (`post_build_comparison`,
+  `ran_after`, the excluded count in `review-order`, the closed range in the file, `rq4_b09_closed` and the range
+  rebuild in `load_review_order`); items 1, 4 and 7 need no code. 29 new fast test cases. Its /challenge raised two
+  STOP proposals (S1, S2), which became correction 5.
+- **Correction 5** (`afcf7a2`, 2026-12-02, plan section 18). **Attribution (plan):** items 1 and 2 proposed by Claude
+  Code on 2026-12-02 in the /challenge of the correction 4 build (its STOP S1 and S2) and accepted by the student on
+  2026-12-02; item 1's explicit flag `--no-b09-runs` added by the student on 2026-12-02.
+  1. No `ran` entry after N: `--b09-excluded` is refused and N is checked read-only first; if N is right, `--b09-excluded
+     --no-b09-runs` records `ranges.rq4-b09` = {N, null, 0} with a bank-only order.
+  2. A folder without a `ran` entry whose `config.yaml` is empty or not in codegen's form is counted "left out,
+     unreadable" and not compared; a folder with a `ran` entry whose `config.yaml` is missing or unreadable still
+     refuses the check; the pre-build check is unchanged.
+- **Correction 5 build** (`27d26a8`, 2026-12-02): `review-order --write --no-b09-runs` (refused without `--b09-excluded`
+  before the ledger is opened, and when any `ran` entry follows N); `load_review_order` accepts a count of 0 only when
+  excluded, with `ledger_seq` null and no `rq4-b09` position; `post_build_comparison` walks the run folders and prints
+  the third count. 21 new test cases. Its /challenge fixes: spy added to two new tests (F1); an existing test was flaky
+  because the printed temp path once held "pytest-701" (F2; the order file's path is masked first); a folder with a
+  `ran` entry and a missing `config.yaml` was invisible to the old glob and now refuses (F3; read-only count: 0 of 1095
+  `data/runs` folders lack a `config.yaml`). **Reading R1:** an orphan folder with no `config.yaml` at all (a kill
+  between codegen's mkdir and its config write) counts as "left out, unreadable": never compared, never stops the
+  check; reversible with one line if item 2 is read as "empty or malformed only". No STOP proposal.
+- **Final numbers after `27d26a8`:** `pytest -q` 1369 passed, median 22.83 s (22.81 / 22.83 / 22.84); `pytest -m slow`
+  280 passed, 3 skipped (the known B06 skips, `tests/test_tripwires.py:322`), 0 failed.
+
+**Notes carried forward (row 10):**
+- **B3 procedure:** no other command may write a `ran` entry from the start of the build until `review-order --write`
+  (section 17 item 7); the N printed before slot 0 is recorded.
+- **B4 (`eval/rq4.py`):** fix the treatment of the 3 bank runs without results (section 16 item 7); membership counts
+  only runs with a `ran` entry (section 17 item 4); use the closed ranges and rebuild last (section 17 item 6); accept
+  `ranges.rq4-b09` = {N, null, 0} only with no `rq4-b09` position (section 18 item 1; `load_review_order` already does).
+- **B5 (`rq4_lock --check`):** the same closed-range and null-range rules.
+- A run that fails `skeptic._prepare` during the week stays "not asked" forever (so `--once-more` can never start):
+  stop and ask.
 
 ### Row 10 (2026-11-24 to 2026-11-30, Opus): Part A, amendment 3, corrections 1-2, B1
 Facts from `docs/plans/mission_4_2_hidden_truth.md` sections 13-15, `git log` and `eval/results/rq4/power.json`; tests
@@ -2241,6 +2378,8 @@ and after). Plan: `~\.claude\plans\run-rq1-for-skeptic-b-twinkling-shell.md`. Da
   36.8 s before this work, so the 10 slowest tests are marked `slow` in `pytest.ini` (deselected by default, not deleted).
 
 ## Running or interrupted campaigns
+- **2026-11-30 to 2026-12-02 (row 10 B2, corrections 3-5):** none running or interrupted; no model or cloud call, no
+  batch, no ledger write; `rq4-b09` not built.
 - **2026-11-23 (row 9):** none running or interrupted; `rq4-bank-1` finished 360/360 (no audit) and its 360 tripwire
   records are written.
 - **2026-11-21 (row 6, 4.3 sitting 1):** none running or interrupted; no model called; `eval.drift_power` ran once
@@ -2274,6 +2413,9 @@ and after). Plan: `~\.claude\plans\run-rq1-for-skeptic-b-twinkling-shell.md`. Da
   pass 20 of 20, `eval.ceiling --arm L` ran once (SOLVABLE). Nothing is running or interrupted.
 
 ## Decisions
+- **pytest time (proposed by Claude in chat, accepted by the student, 2026-12-01):** the same code gave `pytest -q`
+  medians of 29.49 s and 22.24 s (2026-11-30, 3 runs each), so no more test moves. Measure the median of 3 runs
+  alone: under 28 s fine, 28-30 s a warning, 30 s or more stop.
 - **Seeds and grid before pool 3 (student, 2026-11-20):** `seeds_per_arm` stays 5, and question q1 and the focus grid
   stay, as the decisive-share rule recommends (roadmap section 8; base-level D 0.772 [0.668, 0.865]; G10 0.071, below
   0.10; `eval/results/decisive_share.json`). `mission_4_2_hidden_truth.md` section 2a needs no amendment.
