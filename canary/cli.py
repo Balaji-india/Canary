@@ -861,37 +861,47 @@ def b09_seed_lists(led: ledger.Ledger, after: int, runs_dir: Path) -> tuple[list
 
 
 def post_build_comparison(led: ledger.Ledger, after: int, runs_dir: Path) -> dict:
-    """The post-build collision check, read-only (section 16 item 4, as section 17 item 2 changes it).
+    """The post-build collision check, read-only (section 16 item 4, as section 17 item 2 and section 18 item 2
+    change it).
 
-    rq4-b09's 40 run configs against every other `<runs_dir>/*/config.yaml` whose folder has a `ran` entry in the
-    ledger. Why the others are left out: a folder without a `ran` entry is not a run of any batch. The usual one is
-    the folder of a slot killed after its run started and before its `ran` entry; the resume runs that slot again
-    with the same seeds, so comparing against it would drop rq4-b09 for a run that never existed. Such folders are
-    still read (fail closed on a config.yaml in another form) so they can be counted: how many, and how many carry an
-    rq4-b09 run's seed list. Counts only. The pre-build check (`run_seed_lists`) is unchanged.
-    Returns {lists, others, files, matches, orphans, orphan_matches}. Refuses (Rq4Refusal, OSError, ValueError)."""
+    rq4-b09's 40 run configs against every other run folder under `runs_dir` that has a `ran` entry in the ledger.
+    Why the others are left out: a folder without a `ran` entry is not a run of any batch. The usual one is the
+    folder of a slot killed after its run started and before its `ran` entry; the resume runs that slot again with
+    the same seeds, so comparing against it would drop rq4-b09 for a run that never existed. Such folders are still
+    read so they can be counted: how many, and how many carry an rq4-b09 run's seed list. One whose config.yaml is
+    missing, empty or not in codegen's form (what `seeds_of_config_text` refuses: a kill inside codegen's single
+    write, or before it) is counted as "left out, unreadable" and not compared (section 18 item 2). A folder WITH a
+    `ran` entry whose config.yaml is missing or not readable still refuses the whole check (fail closed), as do
+    rq4-b09's own 40 configs. Counts only. The pre-build check (`run_seed_lists`) is unchanged.
+    Returns {lists, others, files, matches, orphans, orphan_matches, unreadable}. Refuses (Rq4Refusal, OSError,
+    ValueError)."""
     lists, skip = b09_seed_lists(led, after, runs_dir)
     ran = {e.payload.get("run_id") for e in led.entries(ledger.RAN)}
-    others, files, orphans = set(), 0, []
-    for path in sorted(runs_dir.glob(f"*/{codegen.CONFIG_NAME}")):
-        if path.parent.name in skip:
+    others, files, orphans, unreadable = set(), 0, [], 0
+    for folder in sorted(path for path in runs_dir.iterdir() if path.is_dir()):
+        if folder.name in skip:
             continue
-        seeds = seeds_of_config_text(path.read_text(encoding="utf-8"))
-        if path.parent.name in ran:
-            others.add(seeds)
+        path = folder / codegen.CONFIG_NAME
+        if folder.name in ran:  # a run: a missing or unreadable config.yaml refuses (OSError, ValueError)
+            others.add(seeds_of_config_text(path.read_text(encoding="utf-8")))
             files += 1
-        else:
-            orphans.append(seeds)
+            continue
+        try:
+            orphans.append(seeds_of_config_text(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):  # UnicodeDecodeError is a ValueError
+            unreadable += 1
     mine = set(lists)
     return {"lists": lists, "others": others, "files": files, "matches": sum(seeds in others for seeds in lists),
-            "orphans": len(orphans), "orphan_matches": sum(seeds in mine for seeds in orphans)}
+            "orphans": len(orphans), "orphan_matches": sum(seeds in mine for seeds in orphans),
+            "unreadable": unreadable}
 
 
 def orphans_text(comparison: dict) -> str:
-    """Section 17 item 2's two counts, as one line."""
+    """Section 17 item 2's two counts and, beside them, section 18 item 2's unreadable count, as one line."""
     return (f"Left out (no ran entry in the ledger, so not a run of any batch; section 17 item 2): "
             f"{comparison['orphans']} folder(s), {comparison['orphan_matches']} of them with an {RQ4_B09_BATCH} run's "
-            f"seed list (no drop for these).")
+            f"seed list (no drop for these); left out, unreadable (config.yaml missing, empty or not in codegen's "
+            f"form; section 18 item 2): {comparison['unreadable']} folder(s), not compared.")
 
 
 def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = None, runs_dir: Path | None = None) -> int:
@@ -899,8 +909,8 @@ def cmd_seed_collision(args: argparse.Namespace, led: ledger.Ledger | None = Non
 
     `--dry` (before the build): every planned slot and every fallback attempt of the in-memory plan; a match means stop
     before the build, nothing built or written. `--after N` (after it): rq4-b09's 40 run configs against every other
-    data/runs/*/config.yaml with a `ran` entry (section 17 item 2: a folder without one is left out and counted); a
-    match means rq4-b09 is dropped as a whole (kinds C and D use the bank-only fallback). `--after N` still needs
+    data/runs/*/config.yaml with a `ran` entry (section 17 item 2: a folder without one is left out and counted; one
+    of those that cannot be read is counted as "left out, unreadable", section 18 item 2); a match means rq4-b09 is dropped as a whole (kinds C and D use the bank-only fallback). `--after N` still needs
     exactly 40 `ran` entries after N (section 17 item 7).
     Reads only the seeds block of each config.yaml; never the sealed plans or the sealed table.
     """
@@ -1459,7 +1469,8 @@ def _json_bytes(data: dict) -> bytes:
 
 
 def build_review_order(led: ledger.Ledger, after: int, b09_excluded: bool, bank_seq: tuple[int, int] = RQ4_BANK_SEQ,
-                       bank_runs: int = RQ4_BANK_RUNS, b09_runs: int = RQ4_B09_RUNS, b09_count: int | None = None) -> dict:
+                       bank_runs: int = RQ4_BANK_RUNS, b09_runs: int = RQ4_B09_RUNS, b09_count: int | None = None,
+                       no_b09_runs: bool = False) -> dict:
     """The fixed review order (correction 1 item 2), built from the two ledger ranges only: each batch in its own
     order (its ran entries in ledger order, which is its shuffled slot order), then block k = bank positions
     9k..9k+8 followed by rq4-b09 position k. Run IDs and batch names only: no run type, class, tier or decoy.
@@ -1469,21 +1480,34 @@ def build_review_order(led: ledger.Ledger, after: int, b09_excluded: bool, bank_
     `b09_count` None is the writer (section 17 items 3 and 7): included, exactly `b09_runs` ran entries must follow N;
     excluded, every ran entry after N is taken (at least one, so a last seq exists). `b09_count` given is a later
     check (section 17 item 6): the range is rebuilt as the first `b09_count` ran entries after N, so a recorded last
-    seq is never used, only compared with this one."""
+    seq is never used, only compared with this one.
+
+    No ran entry after N (section 18 item 1): excluded without `no_b09_runs` is refused (there is no last seq; N is
+    first checked by hand); with `no_b09_runs` the range is {after_ledger_length N, ledger_seq null, ran 0} and the
+    order is bank-only. `no_b09_runs` is refused without `b09_excluded` or when a ran entry follows N. A later check
+    with `b09_count` 0 rebuilds the same null range (ran entries written after N later do not matter)."""
+    if no_b09_runs and (not b09_excluded or b09_count is not None):
+        raise Rq4Refusal("--no-b09-runs is accepted only together with --b09-excluded (section 18 item 1)")
     bank = [e.payload["run_id"] for e in rq4_bank_entries(led, bank_seq, bank_runs)]
     if b09_count is not None:
         found = rq4_b09_closed(led, after, b09_count, bank_seq[1])
     elif b09_excluded:
         found = ran_after(led, after, bank_seq[1])
-        if not found:
+        if not found and not no_b09_runs:
             raise Rq4Refusal(f"no ran entry follows ledger length {after}, so rq4-b09 has no range to record "
-                             f"(section 17 item 5 needs a last ran entry)")
+                             f"(section 17 item 5 needs a last ran entry). First check N read-only against PROGRESS.md "
+                             f"and campaign.log (section 17 item 1); if N is right and the build wrote no run, "
+                             f"rq4-b09 is dropped with --b09-excluded --no-b09-runs (section 18 item 1)")
+        if found and no_b09_runs:
+            raise Rq4Refusal(f"--no-b09-runs is accepted only when no ran entry follows N, and {len(found)} ran "
+                             f"entries follow ledger length {after} (section 18 item 1)")
     else:
         found = rq4_b09_entries(led, after, b09_runs, bank_seq[1])
     if not b09_excluded and len(found) != b09_runs:
         raise Rq4Refusal(f"{len(found)} rq4-b09 runs, not exactly {b09_runs}, although rq4-b09 is included")
     b09 = [e.payload["run_id"] for e in found]
-    b09_range = {"after_ledger_length": after, "ledger_seq": [after + 1, found[-1].seq], "ran": len(found)}
+    b09_range = {"after_ledger_length": after, "ledger_seq": [after + 1, found[-1].seq] if found else None,
+                 "ran": len(found)}  # null only with 0 ran entries (section 18 item 1)
     if b09_excluded:
         sequence, rule = [(run_id, RQ4_BANK_BATCH) for run_id in bank], "the bank's own order (rq4-b09 excluded)"
     else:
@@ -1518,7 +1542,8 @@ def recorded_gate(after: int) -> bool | None:
 
 
 def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None, runs_dir: Path | None = None) -> int:
-    """`review-order --write --after N [--b09-excluded]`: write eval/results/rq4/review_order.json once (correction 1
+    """`review-order --write --after N [--b09-excluded [--no-b09-runs]]`: write eval/results/rq4/review_order.json
+    once (correction 1
     item 3; section 16 items 2 and 6). Reads only the ledger ranges; refuses a bank count other than 360, an rq4-b09
     count other than 40 unless `--b09-excluded` (section 17 item 3), and an existing file (it is never rewritten).
     Prints counts and ledger seqs only.
@@ -1528,9 +1553,16 @@ def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None,
     post-build collision check, run again here read-only, finds no match; `--b09-excluded` is accepted only if the
     gate failed, the check finds a match, or a count other than 40 follows N (then no gate file is needed and the
     collision check, which needs exactly 40, is not run) ("any other change needs [an amendment]"). The collision
-    check writes no file, so it is recomputed, not read. rq4-b09's range is closed here (section 17 item 5)."""
+    check writes no file, so it is recomputed, not read. rq4-b09's range is closed here (section 17 item 5).
+    With no ran entry after N the writer refuses unless `--no-b09-runs` is also given (section 18 item 1): then the
+    range is {after_ledger_length N, ledger_seq null, ran 0} and the order is bank-only."""
+    no_b09_runs = getattr(args, "no_b09_runs", False)  # argparse always sets it; older callers may not
     if not args.write or args.after is None:
         print("Give --write and --after N (N = the ledger length printed before rq4-b09's build).")
+        return 2
+    if no_b09_runs and not args.b09_excluded:
+        print("Refused: --no-b09-runs is accepted only together with --b09-excluded (section 18 item 1). "
+              "Nothing written.")
         return 2
     path = RQ4_ORDER_PATH
     if path.exists():
@@ -1539,7 +1571,8 @@ def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None,
     led, runs_dir = led or ledger.Ledger(), runs_dir or sandbox.RUNS_DIR
     comparison = None
     try:
-        order = build_review_order(led, args.after, args.b09_excluded, RQ4_BANK_SEQ, RQ4_BANK_RUNS, RQ4_B09_RUNS)
+        order = build_review_order(led, args.after, args.b09_excluded, RQ4_BANK_SEQ, RQ4_BANK_RUNS, RQ4_B09_RUNS,
+                                   no_b09_runs=no_b09_runs)
         count = order["ranges"][RQ4_B09_BATCH]["ran"]
         gate = recorded_gate(args.after)
         if count == RQ4_B09_RUNS:
@@ -1553,7 +1586,12 @@ def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None,
         print("Refused: b09_gate.json or a config.yaml could not be read in the expected form. Nothing written.")
         return 2
     gate_text = {True: "passed", False: "failed", None: "has no b09_gate.json"}[gate]
-    if comparison is None:  # only with --b09-excluded: the writer refuses another count when rq4-b09 is included
+    if comparison is None and not count:  # --b09-excluded --no-b09-runs (section 18 item 1)
+        print(f"{RQ4_B09_BATCH}: 0 ran entries follow ledger length {args.after}: the build wrote no run, so "
+              f"{RQ4_B09_BATCH} is dropped and the order is bank-only (section 18 item 1); the post-build collision "
+              f"check needs exactly {RQ4_B09_RUNS} and is not run.")
+        matches = 0
+    elif comparison is None:  # only with --b09-excluded: the writer refuses another count when rq4-b09 is included
         print(f"{RQ4_B09_BATCH}: {count} ran entries follow ledger length {args.after}, not {RQ4_B09_RUNS}: a reason "
               f"for the drop (section 17 item 3); the post-build collision check needs exactly {RQ4_B09_RUNS} and is "
               f"not run.")
@@ -1579,10 +1617,12 @@ def cmd_review_order(args: argparse.Namespace, led: ledger.Ledger | None = None,
     path.write_bytes(_json_bytes(order))
     counts = {b: sum(p["batch"] == b for p in order["positions"]) for b in RQ4_BATCHES}
     closed = order["ranges"][RQ4_B09_BATCH]
+    range_text = (f"ledger seq {closed['ledger_seq'][0]}-{closed['ledger_seq'][1]}, {closed['ran']} ran entries "
+                  f"(section 17 item 5)" if closed["ledger_seq"] else
+                  f"no ran entry after ledger length {args.after}: ledger_seq null, 0 ran entries (section 18 item 1)")
     print(f"Written once: {path} ({len(order['positions'])} positions: {counts[RQ4_BANK_BATCH]} {RQ4_BANK_BATCH}, "
           f"{counts[RQ4_B09_BATCH]} {RQ4_B09_BATCH}; {RQ4_B09_BATCH} {order['batches'][RQ4_B09_BATCH]}). "
-          f"{RQ4_B09_BATCH}'s range is closed: ledger seq {closed['ledger_seq'][0]}-{closed['ledger_seq'][1]}, "
-          f"{closed['ran']} ran entries (section 17 item 5).")
+          f"{RQ4_B09_BATCH}'s range is closed: {range_text}.")
     return 0
 
 
@@ -1593,7 +1633,8 @@ def load_review_order(path: Path, led: ledger.Ledger, bank_seq: tuple[int, int] 
     item 6): exactly `bank_runs` ran entries in the bank's range, and rq4-b09's recorded count (`b09_runs` when
     included) as the first that many ran entries after N. The recorded last seq is never trusted: it is rebuilt from
     the ledger and refused if it differs. Ran entries after it (later work in the review week) do not matter.
-    Refused otherwise."""
+    A recorded count of 0 (section 18 item 1) is accepted only when rq4-b09 is excluded, `ledger_seq` is null and no
+    rq4-b09 position is in the order. Refused otherwise."""
     raw = path.read_bytes()
     order = json.loads(raw)
     batches = {p["batch"] for p in order["positions"]}
@@ -1603,8 +1644,13 @@ def load_review_order(path: Path, led: ledger.Ledger, bank_seq: tuple[int, int] 
         raise Rq4Refusal("the order names a batch other than rq4-bank-1 and rq4-b09")
     recorded = order["ranges"][RQ4_B09_BATCH]
     after, count, excluded = recorded["after_ledger_length"], recorded["ran"], order["batches"][RQ4_B09_BATCH] == B09_EXCLUDED
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1 or (not excluded and count != b09_runs):
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0 or (not excluded and count != b09_runs):
         raise Rq4Refusal(f"the recorded rq4-b09 count is not {b09_runs if not excluded else 'a positive whole number'}")
+    if count == 0 and ("ledger_seq" not in recorded or recorded["ledger_seq"] is not None):
+        raise Rq4Refusal("the recorded rq4-b09 count is not a positive whole number, and 0 needs ledger_seq null "
+                         "(section 18 item 1)")
+    if count == 0 and RQ4_B09_BATCH in batches:
+        raise Rq4Refusal("the order has rq4-b09 positions although its recorded count is 0 (section 18 item 1)")
     rebuilt = build_review_order(led, after, excluded, bank_seq, bank_runs, b09_runs, b09_count=count)
     last = rebuilt["ranges"][RQ4_B09_BATCH]["ledger_seq"]
     if recorded.get("ledger_seq") != last:
@@ -2184,6 +2230,9 @@ def main(argv: list[str] | None = None) -> int:
     order_parser.add_argument("--after", type=int, help="the ledger length printed before rq4-b09's build")
     order_parser.add_argument("--b09-excluded", action="store_true",
                               help="rq4-b09 was dropped (gate or collision): the bank's order alone")
+    order_parser.add_argument("--no-b09-runs", action="store_true",
+                              help="with --b09-excluded, only when no ran entry follows N and N was checked by hand: "
+                                   "the build wrote no run (section 18 item 1)")
     order_parser.set_defaults(func=cmd_review_order)
     rescore_parser = sub.add_parser("rescore", help="token-probability scores for a batch's unscored audits (no verdict changes)")
     rescore_parser.add_argument("--batch", required=True)

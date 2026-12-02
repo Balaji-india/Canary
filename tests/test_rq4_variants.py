@@ -332,3 +332,85 @@ def test_the_pre_build_check_still_compares_every_config(planned, tmp_path, monk
     write_config(tmp_path, "orphan", cli.planned_seed_lists(planned)[0])
     assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 1
     assert "Left out" not in capsys.readouterr().out
+
+
+# ---- section 18 item 2: a folder without a ran entry that cannot be read (post-build only) -------------------------
+
+def cut_off_config(runs, run_id):
+    """A config.yaml cut inside codegen's single write: the full text up to the first seed's dash."""
+    write_config(runs, run_id, [123, 456])
+    path = runs / run_id / "config.yaml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text[:text.index("seeds:\n- ") + len("seeds:\n- ")], encoding="utf-8")
+    with pytest.raises(ValueError):
+        cli.seeds_of_config_text(path.read_text(encoding="utf-8"))
+
+
+def empty_config(runs, run_id):
+    (runs / run_id).mkdir(parents=True)
+    (runs / run_id / "config.yaml").write_text("", encoding="utf-8")
+
+
+def test_unreadable_orphans_are_counted_and_do_not_stop_the_check(tmp_path, capsys, no_sealed_reads):
+    """Section 18 item 2: an orphan with an empty config.yaml and one with a cut-off config.yaml are counted as "left
+    out, unreadable" beside section 17 item 2's two counts; the check goes on and passes. Counts only."""
+    led = b09_world(tmp_path)
+    empty_config(tmp_path, "e5a1-orphan")
+    cut_off_config(tmp_path, "c7d2-orphan")
+    write_config(tmp_path, "5f0c-orphan", [900007, 900107])  # a readable orphan, b09-7's seed list
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "against 1 distinct seed lists in 1 other config.yaml files with a ran entry: 0 match(es)" in out
+    assert "1 folder(s), 1 of them with an rq4-b09 run's seed list" in out
+    assert ("left out, unreadable (config.yaml missing, empty or not in codegen's form; section 18 item 2): "
+            "2 folder(s), not compared") in out and "PASSED" in out
+    for value in ("orphan", "e5a1", "c7d2", "5f0c", "b09-", "older-2", "123", "456"):
+        assert value not in out  # no run ID, no folder name, no seed
+
+
+def test_an_orphan_folder_without_a_config_is_counted_as_unreadable(tmp_path, capsys, no_sealed_reads):
+    """A kill between codegen's mkdir and its config write leaves a folder with no config.yaml: it cannot be read, so
+    it is counted as unreadable (section 18 item 2, read with its heading "cannot be read")."""
+    led = b09_world(tmp_path)
+    (tmp_path / "9b3e-orphan").mkdir()
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "0 folder(s), 0 of them" in out and "section 18 item 2): 1 folder(s), not compared" in out
+
+
+@pytest.mark.parametrize("damage", ["cut", "empty", "missing"])
+def test_a_folder_with_a_ran_entry_and_an_unreadable_config_still_refuses(tmp_path, capsys, no_sealed_reads, damage):
+    """The folder "older-2" has a ran entry (before N): its config.yaml cut off, empty or missing still refuses the
+    whole check."""
+    led = b09_world(tmp_path)
+    if damage == "cut":
+        cut_off_config(tmp_path, "older-2")
+    elif damage == "empty":
+        empty_config(tmp_path, "older-2")
+    else:
+        (tmp_path / "older-2").mkdir()
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 2
+    out = capsys.readouterr().out
+    assert ("Refused: a config.yaml is missing, unreadable or has no seeds block in the expected form. Nothing "
+            "checked.") in out and "older-2" not in out and "PASSED" not in out
+
+
+def test_an_unreadable_config_of_rq4_b09s_own_runs_still_refuses(tmp_path, capsys, no_sealed_reads):
+    led = b09_world(tmp_path)
+    (tmp_path / "b09-3" / "config.yaml").write_text("", encoding="utf-8")
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 2
+    assert "Refused: a config.yaml is missing" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("damage", ["cut", "empty"])
+def test_the_pre_build_check_still_refuses_an_unreadable_config(planned, tmp_path, monkeypatch, capsys, damage,
+                                                                no_sealed_reads):
+    """Section 18 item 2 leaves the pre-build check unchanged: an unreadable config.yaml in any folder still refuses
+    it (fail closed), and it opens no ledger."""
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: planned)
+    monkeypatch.setattr(cli.ledger, "Ledger", lambda *a, **k: pytest.fail("the pre-build check opened the ledger"))
+    write_config(tmp_path, "old-1", [1, 2, 3])
+    (cut_off_config if damage == "cut" else empty_config)(tmp_path, "orphan")
+    assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 2
+    out = capsys.readouterr().out
+    assert "Refused: a config.yaml is missing" in out and "unreadable (" not in out and "Left out" not in out
