@@ -18,7 +18,9 @@ BANK, B09 = 18, 2
 @pytest.fixture
 def order_world(tmp_path, monkeypatch):
     led = FakeLedger()
-    led.pad(10)
+    led.pad(4)
+    led.add_run("older")  # two runs of other batches before the bank (seq 7 and 10), with ran entries
+    led.add_run("another-batch")
     for n in range(BANK):
         led.add_run(f"k{n:02d}")
     monkeypatch.setattr(cli, "RQ4_BANK_SEQ", (11, led.head()[0]))
@@ -123,8 +125,9 @@ def test_the_writer_matches_a_hand_built_sequence_and_never_rewrites(order_world
     assert [p["run_id"] for p in order["positions"]] == expected_sequence()
     assert [p["position"] for p in order["positions"]] == list(range(20))
     assert [p["batch"] for p in order["positions"]] == ["rq4-bank-1"] * 9 + ["rq4-b09"] + ["rq4-bank-1"] * 9 + ["rq4-b09"]
+    after = order_world["after"]  # z0's ran entry is at N+3, z1's at N+6: the closed range is [N+1, N+6]
     assert order["ranges"] == {"rq4-bank-1": {"ledger_seq": list(cli.RQ4_BANK_SEQ), "ran": 18},
-                               "rq4-b09": {"after_ledger_length": order_world["after"], "ran": 2}}
+                               "rq4-b09": {"after_ledger_length": after, "ledger_seq": [after + 1, after + 6], "ran": 2}}
     assert b"\r" not in raw and set(order["positions"][0]) == {"position", "run_id", "batch"}  # no run type
     assert write_order(order_world) == 2 and cli.RQ4_ORDER_PATH.read_bytes() == raw  # never rewritten
     assert "written once" in capsys.readouterr().out
@@ -276,10 +279,18 @@ def test_a_file_that_differs_from_the_ledger_is_refused(order_world, change, wor
 
 
 def test_a_ledger_that_no_longer_matches_the_counts_is_refused(order_world, capsys):
+    """Section 17 item 6: a late ran entry no longer refuses (see the closed-range tests); a ledger whose closed
+    range no longer holds the recorded runs still does."""
     write_order(order_world)
-    order_world["led"].add_run("late")
+    entries = order_world["led"]._entries
+    z1 = next(i for i, e in enumerate(entries) if e.payload.get("run_id") == "z1")
+    entries[z1] = ledger.Entry(entries[z1].seq, "h-z1", ledger.PROPOSED, {}, "t", "p", "h")  # z1's ran entry gone
     args = argparse.Namespace(order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", once_more=False)
-    assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2 and "3 ran entries follow" in capsys.readouterr().out
+    assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2
+    assert "1 ran entries follow" in capsys.readouterr().out
+    order_world["led"].add_run("late")  # now 2 ran entries follow N again, but the second is not z1
+    assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2
+    assert "differs from the one rebuilt from the ledger" in capsys.readouterr().out and not order_world["calls"]
 
 
 @pytest.mark.parametrize("gate, collide, excluded, code, words", [
@@ -347,3 +358,181 @@ def test_reaudit_needs_exactly_one_of_batch_and_order(capsys):
     assert cli.cmd_reaudit(args) == 2
     args = argparse.Namespace(batch="x", order="y", once_more=False, role="skeptic_d")
     assert cli.cmd_reaudit(args) == 2
+
+
+# ---- section 17 (amendment 3, correction 4): orphan folders, a count other than 40, the closed range -------------
+
+def orphan(world, name, seeds):
+    """A run folder with no ran entry: what a slot killed between its run and its ran entry leaves behind."""
+    write_seeds(world["runs"], name, seeds)
+
+
+def test_review_order_leaves_out_an_orphan_with_an_rq4_b09_runs_seeds(order_world, capsys, no_sealed_reads):
+    """Section 17 item 2: the orphan of an interrupted slot (the resume ran it again with the same seeds) does not drop
+    rq4-b09; the recheck prints the two counts and no run ID."""
+    orphan(order_world, "a1b2c3-orphan", [701, 801])  # z1's seed list
+    assert write_order(order_world) == 0
+    out = capsys.readouterr().out
+    assert "Post-build collision recheck: 0 match(es) with 2 other config.yaml files with a ran entry" in out
+    assert "1 folder(s), 1 of them with an rq4-b09 run's seed list" in out
+    assert json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))["batches"]["rq4-b09"] == "included"
+    for run_id in ("orphan", "a1b2c3", "z0", "z1", "k00", "another-batch", "701"):
+        assert run_id not in out  # counts only
+
+
+def test_review_order_still_drops_on_a_real_run_with_an_rq4_b09_runs_seeds(order_world, capsys):
+    """Section 16 item 4 unchanged for a run with a ran entry ("another-batch" has one, before the bank)."""
+    write_seeds(order_world["runs"], "another-batch", [701, 801])
+    assert write_order(order_world) == 2 and "finds 1 match" in capsys.readouterr().out
+    assert write_order(order_world, excluded=True) == 0
+    assert json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))["batches"]["rq4-b09"] == B09_EXCLUDED_TEXT
+
+
+B09_EXCLUDED_TEXT = "excluded (amendment 3 item 3)"
+
+
+@pytest.fixture
+def forty_world(order_world, monkeypatch):
+    """rq4-b09 at its real size, 40: the fixture's 2 runs after N and `extra` more (37 gives 39, 39 gives 41). The
+    bank stays at 18: an excluded order is the bank's alone, so the 9 : 1 rule is not used."""
+    monkeypatch.setattr(cli, "RQ4_B09_RUNS", 40)
+    cli.RQ4_GATE_PATH.unlink()  # no gate file: the b09-gate refuses a count other than 40, so none would exist
+
+    def add(extra):
+        for n in range(extra):
+            order_world["led"].add_run(f"zz{n:02d}")
+        return order_world["led"].entries(ledger.RAN)[-1].seq
+    return {**order_world, "add": add}
+
+
+@pytest.mark.parametrize("count", [39, 41])
+def test_excluded_accepts_a_count_other_than_40_as_the_reason_and_records_the_range(forty_world, capsys,
+                                                                                    no_sealed_reads, count):
+    """Section 17 items 3 and 5: no gate file needed, the count printed, the range [N+1, last] recorded."""
+    last = forty_world["add"](count - 2)
+    assert write_order(forty_world, excluded=True) == 0
+    out = capsys.readouterr().out
+    assert f"rq4-b09: {count} ran entries follow ledger length {forty_world['after']}, not 40" in out
+    assert "collision check needs exactly 40 and is not run" in out
+    order = json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))
+    assert order["ranges"]["rq4-b09"] == {"after_ledger_length": forty_world["after"],
+                                          "ledger_seq": [forty_world["after"] + 1, last], "ran": count}
+    assert order["batches"]["rq4-b09"] == B09_EXCLUDED_TEXT
+    assert [p["run_id"] for p in order["positions"]] == [f"k{n:02d}" for n in range(BANK)]
+    assert f"ledger seq {forty_world['after'] + 1}-{last}, {count} ran entries" in out
+    assert not cli.RQ4_GATE_PATH.exists()
+
+
+@pytest.mark.parametrize("count", [39, 41])
+def test_included_still_refuses_a_count_other_than_40(forty_world, capsys, count):
+    forty_world["add"](count - 2)
+    write_gate(cli.RQ4_GATE_PATH, True, forty_world["after"])
+    assert write_order(forty_world) == 2
+    out = capsys.readouterr().out
+    assert f"{count} ran entries follow ledger length {forty_world['after']}, not exactly 40" in out
+    assert "--b09-excluded (section 17 item 3)" in out and not cli.RQ4_ORDER_PATH.exists()
+
+
+@pytest.mark.parametrize("count", [39, 41])
+def test_the_seed_collision_check_still_refuses_a_count_other_than_40(forty_world, capsys, count):
+    """Section 17 item 7: the B3 commands keep "exactly 40 after N" (b09-gate: tests/test_rq4_gate.py)."""
+    forty_world["add"](count - 2)
+    args = argparse.Namespace(dry=False, after=forty_world["after"])
+    assert cli.cmd_seed_collision(args, forty_world["led"], forty_world["runs"]) == 2
+    assert f"{count} ran entries follow" in capsys.readouterr().out
+
+
+def test_excluded_with_no_ran_entry_after_n_is_refused(order_world, capsys):
+    """No last ran entry, so no range to record: refused (a STOP note in the correction-4 build printout)."""
+    after = order_world["led"].head()[0]  # a later N: nothing follows it
+    args = argparse.Namespace(write=True, after=after, b09_excluded=True)
+    assert cli.cmd_review_order(args, order_world["led"], order_world["runs"]) == 2
+    assert "no ran entry follows" in capsys.readouterr().out and not cli.RQ4_ORDER_PATH.exists()
+
+
+def test_excluded_at_40_still_needs_a_named_drop(forty_world, capsys):
+    """With exactly 40 the count is no reason: the gate or the collision check must name the drop, as before."""
+    forty_world["add"](38)
+    for n in range(38):
+        write_seeds(forty_world["runs"], f"zz{n:02d}", [900 + n, 950 + n])
+    assert write_order(forty_world, excluded=True) == 2
+    assert "--b09-excluded needs a drop the plan names" in capsys.readouterr().out
+    assert not cli.RQ4_ORDER_PATH.exists()
+
+
+@pytest.mark.parametrize("excluded", [False, True])
+def test_a_ran_entry_written_after_last_does_not_stop_the_walk(order_world, capsys, no_sealed_reads, excluded):
+    """Section 17 item 6: row 15's runs in the review week come after the closed range and change nothing."""
+    if excluded:
+        write_gate(cli.RQ4_GATE_PATH, False, order_world["after"])
+    assert write_order(order_world, excluded=excluded) == 0
+    raw = cli.RQ4_ORDER_PATH.read_bytes()
+    order_world["led"].add_run("row15-a")
+    order_world["led"].add_run("row15-b")
+    assert walk(order_world) == 0
+    assert asked(order_world) == ([f"k{n:02d}" for n in range(BANK)] if excluded else expected_sequence())
+    assert cli.RQ4_ORDER_PATH.read_bytes() == raw
+
+
+def test_an_excluded_range_ignores_later_entries(order_world, capsys):
+    """Excluded with 3 after N (another ran entry during the build): the range is closed at 3; a later entry does not
+    matter."""
+    order_world["led"].add_run("late")
+    assert write_order(order_world) == 2  # included: 3 follow N, refused
+    assert write_order(order_world, excluded=True) == 0  # 3 follow N, not 2: a reason for the drop
+    order = json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))
+    assert order["ranges"]["rq4-b09"]["ran"] == 3
+    order_world["led"].add_run("later")
+    assert walk(order_world) == 0 and asked(order_world) == [f"k{n:02d}" for n in range(BANK)]
+
+
+def retamper(world, change, excluded=False):
+    if excluded:
+        write_gate(cli.RQ4_GATE_PATH, False, world["after"])
+    assert write_order(world, excluded=excluded) == 0
+    order = json.loads(cli.RQ4_ORDER_PATH.read_text(encoding="utf-8"))
+    change(order["ranges"]["rq4-b09"])
+    cli.RQ4_ORDER_PATH.write_bytes(cli._json_bytes(order))
+
+
+def move(index, by):
+    return lambda r: r["ledger_seq"].__setitem__(index, r["ledger_seq"][index] + by)
+
+
+@pytest.mark.parametrize("excluded, change, words", [
+    (False, move(1, 3), "differs from the one rebuilt"),
+    (False, move(1, -3), "differs from the one rebuilt"),
+    (False, move(0, 1), "differs from the one rebuilt"),
+    (False, lambda r: r.pop("ledger_seq"), "differs from the one rebuilt"),
+    (False, lambda r: r.update(ran=3), "count is not 2"),
+    (True, move(1, 3), "differs from the one rebuilt"),
+    (True, lambda r: r.update(ran=3), "differs from the one rebuilt"),
+    (True, lambda r: r.update(ran=0), "count is not a positive whole number"),
+    (True, lambda r: r.update(ran=True), "count is not a positive whole number")])
+def test_a_tampered_last_or_count_is_refused(order_world, capsys, monkeypatch, no_sealed_reads, excluded, change,
+                                             words):
+    """The recorded last is never trusted (section 17 item 6): a late ran entry exists, so a last moved onto it, or a
+    count that takes it in, would cover a real ran entry; each is rebuilt from the ledger and refused."""
+    retamper(order_world, change, excluded)
+    late = order_world["led"].add_run("late")
+    assert late.seq == order_world["after"] + 9  # the tampered last N+6+3 lands on its ran entry
+    monkeypatch.setattr(llm, "LLM", lambda *a, **k: pytest.fail("made a client"))
+    args = argparse.Namespace(order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", once_more=False)
+    assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2
+    assert words in capsys.readouterr().out and not order_world["calls"]
+
+
+def test_the_bank_range_is_still_exactly_its_count_at_its_seqs(order_world, capsys):
+    """Section 17 item 6: the bank's closed range is unchanged (exactly bank_runs ran entries at its seqs)."""
+    write_order(order_world)
+    entries = order_world["led"]._entries
+    k05 = next(i for i, e in enumerate(entries) if e.payload.get("run_id") == "k05")
+    entries[k05] = ledger.Entry(entries[k05].seq, "h-k05", ledger.PROPOSED, {}, "t", "p", "h")
+    args = argparse.Namespace(order=str(cli.RQ4_ORDER_PATH), role="skeptic_d", once_more=False)
+    assert cli.cmd_reaudit_order(args, led=order_world["led"]) == 2
+    assert f"17 ran entries at ledger seq {cli.RQ4_BANK_SEQ[0]}-{cli.RQ4_BANK_SEQ[1]}, not exactly 18" in \
+        capsys.readouterr().out
+
+
+def test_the_real_ranges_are_360_at_3593_4672_and_40():
+    assert (cli.RQ4_BANK_SEQ, cli.RQ4_BANK_RUNS, cli.RQ4_B09_RUNS) == ((3593, 4672), 360, 40)

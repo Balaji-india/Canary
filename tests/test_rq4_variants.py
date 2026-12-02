@@ -260,7 +260,9 @@ def test_the_pre_build_check_covers_every_fallback_attempt(planned, tmp_path, mo
 
 def b09_world(tmp_path, after=4700):
     led = FakeLedger()
-    led.pad(after)
+    led.pad(after - 6)
+    led.add_run("older")  # runs of other batches before N, with ran entries (section 17 item 2 compares only those)
+    led.add_run("older-2")
     for n in range(40):
         led.add_run(f"b09-{n}")
         write_config(tmp_path, f"b09-{n}", [900000 + n, 900100 + n])
@@ -279,7 +281,7 @@ def test_the_post_build_check_excludes_rq4_b09s_own_configs_and_drops_on_a_match
 
 def test_the_post_build_check_refuses_unless_exactly_40_runs_follow_n(tmp_path, capsys):
     led = b09_world(tmp_path)
-    first_ran = led.entries(cli.ledger.RAN)[0].seq
+    first_ran = next(e.seq for e in led.entries(cli.ledger.RAN) if e.payload["run_id"] == "b09-0")
     assert cli.cmd_seed_collision(collision_args(after=first_ran), led, tmp_path) == 2  # 39 follow
     assert "39 ran entries follow" in capsys.readouterr().out
     assert cli.cmd_seed_collision(collision_args(after=4600), led, tmp_path) == 2  # inside the bank's range
@@ -297,3 +299,36 @@ def test_the_collision_check_parses_no_yaml_and_prints_counts_only(tmp_path, cap
     out = capsys.readouterr().out
     for value in ("9000", "9001", "wine", "knn", "f1", "n_neighbors", "b09-"):
         assert value not in out  # no seed, no other field, no run ID
+
+
+# ---- section 17 item 2: folders without a ran entry (post-build only) ----------------------------------------------
+
+def test_an_orphan_with_an_rq4_b09_runs_seeds_does_not_drop_it(tmp_path, capsys, no_sealed_reads):
+    """The folder of a slot killed before its ran entry; the resume ran the slot again with the same seeds."""
+    led = b09_world(tmp_path)
+    write_config(tmp_path, "5f0c-orphan", [900007, 900107])  # b09-7's seed list, no ran entry
+    write_config(tmp_path, "other-orphan", [1, 2])
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "against 1 distinct seed lists in 1 other config.yaml files with a ran entry: 0 match(es)" in out
+    assert "2 folder(s), 1 of them with an rq4-b09 run's seed list" in out and "PASSED" in out
+    for value in ("orphan", "5f0c", "b09-", "older-2", "9000"):
+        assert value not in out  # counts only
+
+
+def test_a_run_with_a_ran_entry_and_an_rq4_b09_runs_seeds_still_drops_it(tmp_path, capsys):
+    led = b09_world(tmp_path)
+    write_config(tmp_path, "older-2", [900007, 900107])  # older-2 has a ran entry (before N)
+    assert cli.cmd_seed_collision(collision_args(after=4700), led, tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "1 match(es)" in out and "0 folder(s)" in out and "rq4-b09 is dropped as a whole" in out
+
+
+def test_the_pre_build_check_still_compares_every_config(planned, tmp_path, monkeypatch, capsys):
+    """Section 17 item 2 leaves the pre-build check unchanged: it opens no ledger and a folder with no ran entry
+    still stops the build."""
+    monkeypatch.setattr(cli, "rq4_b09_plan", lambda: planned)
+    monkeypatch.setattr(cli.ledger, "Ledger", lambda *a, **k: pytest.fail("the pre-build check opened the ledger"))
+    write_config(tmp_path, "orphan", cli.planned_seed_lists(planned)[0])
+    assert cli.cmd_seed_collision(collision_args(dry=True), runs_dir=tmp_path) == 1
+    assert "Left out" not in capsys.readouterr().out

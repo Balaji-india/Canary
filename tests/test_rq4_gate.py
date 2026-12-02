@@ -218,3 +218,13 @@ def test_no_bug_changes_the_dataset_or_the_treatment_model():
             checked.add((bug, tier))
             break
     assert checked == set(TRANSFORMS)
+
+
+@pytest.mark.parametrize("count", [39, 41])
+def test_the_post_build_gate_still_refuses_a_count_other_than_40(gate_world, monkeypatch, capsys, count):
+    """Section 17 item 7: b09-gate --after keeps "exactly 40 ran entries after N"."""
+    monkeypatch.setattr(cli, "RQ4_B09_RUNS", 40)
+    for n in range(count):
+        gate_world["led"].add_run(f"rbz{n}")
+    assert gate(gate_world) == 2
+    assert f"{count} ran entries follow" in capsys.readouterr().out and not gate_world["out"].exists()
