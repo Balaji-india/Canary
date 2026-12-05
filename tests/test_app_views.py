@@ -131,8 +131,9 @@ def test_ceiling_view_takes_the_level_from_the_file_and_labels_the_breakdown_exp
     assert {t.interval_name for t in v["tests"]} == {"95% base-level bootstrap interval"}  # fixture level 0.95
     e = v["exploratory"]
     assert e["status"].text == "exploratory: made-up status"
-    assert {r.interval_name for r in e["overall"] + e["tiers"] + e["by_class"]} == {"made-up interval description"}
-    assert [r.label for r in e["by_class"]] == fx.CLASSES
+    by_class = [r[1] for r in e["by_class"].rows]
+    assert {r.interval_name for r in e["overall"] + e["tiers"] + by_class} == {"made-up interval description"}
+    assert [r[0] for r in e["by_class"].rows] == [r.label for r in by_class] == fx.CLASSES
     assert e["overall"][0].text == "17 of 26"
 
 
@@ -146,8 +147,12 @@ def test_tripwire_view_bars_per_class_and_the_c6_side_by_side(all_views):
     assert [row[0] for row in v["per_class"].rows] == fx.CLASSES
     c6 = v["c6"]
     assert c6["label"] == "different batches (ceiling arm L and tripwire-test-1), not a paired comparison"
-    assert [r.label for r in c6["llm"]] == ["LLM B06", "LLM B09"]
-    assert [r.k.file for r in c6["llm"]] == ["eval/results/ceiling/arm_L_breakdown.json"] * 2
+    assert [r.label for r in c6["llm"]] == ["LLM B06, both tiers", "LLM B06, subtle tier", "LLM B09, both tiers"]
+    assert [r.text for r in c6["llm"]] == ["2 of 4", "1 of 2", "2 of 3"]
+    assert [r.label for r in c6["tripwires"]] == ["Tripwires B06, headline (subtle tier)", "Tripwires B09, both tiers"]
+    assert [r.text for r in c6["tripwires"]] == ["5 of 5", "4 of 5"]
+    assert c6["tripwire_note"].text == "made-up: B06 obvious left out"
+    assert [r.k.file for r in c6["llm"]] == ["eval/results/ceiling/arm_L_breakdown.json"] * 3
     assert [r.k.file for r in c6["tripwires"]] == ["eval/results/tripwires/test_tripwire-test-1.json"] * 2
     assert c6["llm_batches"].text == "fake-dev, fake-ext" and c6["tripwire_batch"].text == "tripwire-test-1"
     assert {r.interval_name for r in c6["llm"]} == {"made-up interval description"}
@@ -181,6 +186,12 @@ def edited_root(root: Path, tmp_path: Path, name: str, change) -> Path:
 def test_the_c6_label_is_refused_when_the_files_name_other_batches(root, tmp_path, name, change):
     with pytest.raises(views.ViewError, match="C6"):
         views.tripwires(edited_root(root, tmp_path, name, change))
+
+
+def test_the_b06_subtle_label_is_refused_when_the_headline_note_does_not_say_so(root, tmp_path):
+    copy = edited_root(root, tmp_path, "tripwire_test", lambda d: d["headline"].update(note="every variant counted"))
+    with pytest.raises(views.ViewError, match="B06 obvious"):
+        views.tripwires(copy)
 
 
 def test_a_missing_key_names_its_file_and_key(root, tmp_path):

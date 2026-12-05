@@ -230,6 +230,8 @@ def test_no_socket_is_opened(template, monkeypatch):
 
 APP_IMPORTS = {"__future__", "json", "sqlite3", "contextlib", "dataclasses", "pathlib", "yaml", "streamlit", "app",
                "canary"}
+# Part 2: matplotlib only in charts.py (design sections 8-9: matplotlib rendering), nowhere else in app/.
+EXTRA_IMPORTS = {"charts.py": {"matplotlib"}}
 FORBIDDEN_CANARY = {"canary.llm", "canary.sealed", "canary.saboteur", "canary.trust", "canary.mixer", "canary.cli",
                     "canary.skeptic", "canary.blinding", "canary.prompts", "canary.review_tasks",
                     "canary.tripwires", "canary.tripwire_ledger", "canary.sandbox", "canary.scientist"}
@@ -271,16 +273,17 @@ def test_app_code_imports_only_the_allowed_modules():
     assert app_files()
     for path in app_files():
         top = {m.split(".")[0] for m in imports_of(path)}
-        assert top <= APP_IMPORTS, (path.name, top - APP_IMPORTS)
+        allowed = APP_IMPORTS | EXTRA_IMPORTS.get(path.name, set())
+        assert top <= allowed, (path.name, top - allowed)
 
 
 def test_no_forbidden_canary_module_and_no_network_or_env_module_is_reachable():
     canary_modules = reachable_canary(set().union(*(imports_of(p) for p in app_files())))
     assert canary_modules == {"canary.ledger", "canary.config", "canary.prereg"}
     assert not canary_modules & FORBIDDEN_CANARY
-    for module in canary_modules | {"app." + p.stem for p in app_files()}:
-        file = REPO.joinpath(*module.split(".")).with_suffix(".py")
-        assert not {m.split(".")[0] for m in imports_of(file)} & NETWORK_OR_ENV, module
+    files = [REPO.joinpath(*m.split(".")).with_suffix(".py") for m in canary_modules] + app_files()
+    for file in files:  # app files by path, so pages in app/pages/ are checked too (Part 2)
+        assert not {m.split(".")[0] for m in imports_of(file)} & NETWORK_OR_ENV, file.name
 
 
 def test_app_code_never_names_a_ledger_writer_or_the_env_file():

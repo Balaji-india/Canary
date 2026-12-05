@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import struct
+import zlib
 from contextlib import closing
 from pathlib import Path
 
@@ -83,7 +85,7 @@ def _post(k: int, n: int, i: int, *, interval: str = "interval_90", point: str =
           n_key: str = "n") -> dict:
     """A rate entry in one of the real files' layouts; the interval is made up and differs per i."""
     return {k_key: k, n_key: n, point: k / n if n else None, "mean": (k + 1) / (n + 2),
-            interval: [round(0.011 * i + 0.003, 6), round(0.6 + 0.013 * i, 6)]}
+            interval: [round(0.011 * i + 0.003, 6), round(0.6 + 0.008 * i, 6)]}
 
 
 def page_documents() -> dict[str, object]:
@@ -120,7 +122,9 @@ def page_documents() -> dict[str, object]:
                    "by_tier": {"obvious": _post(9, 13, 10, interval=j, point="value", k_key="hits", n_key="of"),
                                "subtle": _post(8, 13, 11, interval=j, point="value", k_key="hits", n_key="of")},
                    "by_class": {b: _post(i % 3, 3 + i % 2, 12 + i, interval=j, point="value", k_key="hits",
-                                         n_key="of") for i, b in enumerate(CLASSES)}},
+                                         n_key="of") for i, b in enumerate(CLASSES)},
+                   "by_class_and_tier": {"B06 subtle": _post(1, 2, 25, interval=j, point="value", k_key="hits",
+                                                             n_key="of")}},
         "specificity": {"overall": _post(16, 18, 30, interval=j, point="value", k_key="hits", n_key="of")},
     }
 
@@ -131,7 +135,8 @@ def page_documents() -> dict[str, object]:
         "batch": "tripwire-test-1", "label": "made-up label", "held_out_shapes": "made-up held-out note",
         "b09": "made-up B09 note", "runs": 91, "canaries": 51, "clean": 40,
         "rule_b06_obvious": {"note": "made-up rule note"},
-        "headline": {"control_specificity": tw(19, 20, 31), "sham_specificity": tw(18, 20, 32)},
+        "headline": {"note": "made-up: B06 obvious left out", "control_specificity": tw(19, 20, 31),
+                     "sham_specificity": tw(18, 20, 32)},
         "per_class": {b: {"headline_fired": tw(4 + i % 2, 5, 33 + i), "rule_canaries_outside_headline": i % 2}
                       for i, b in enumerate(CLASSES)},
         "bars": {"chain_classes": "made-up chain classes", "outcome": "FAILED",
@@ -168,8 +173,16 @@ def page_catalog() -> dict:
             for i, b in enumerate(CLASSES)}
 
 
-PNG_RECALL = PNG_STUB + b"recall"
-PNG_SPECIFICITY = PNG_STUB + b"specificity"
+def tiny_png(rgb: tuple[int, int, int]) -> bytes:
+    """A valid one-pixel PNG (pages hand figure bytes to st.image, which decodes them)."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (PNG_STUB[:8] + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00" + bytes(rgb))) + chunk(b"IEND", b""))
+
+
+PNG_RECALL = tiny_png((31, 95, 191))
+PNG_SPECIFICITY = tiny_png((139, 146, 156))
 
 
 def build_page_root(root: Path) -> Path:

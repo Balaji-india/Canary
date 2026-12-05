@@ -311,10 +311,10 @@ def bugs_and_controls(root=None) -> dict:
             for feature in proof.get(base + ("features",)))
         plans.append({
             "name": plan,
-            "decoys": proof.num(f"{plan}: decoys", *base, "decoys"),
-            "passes": proof.num(f"{plan}: passes", *base, "passes"),
-            "runs": proof.num(f"{plan}: runs", *base, "runs"),
-            "buggy": proof.num(f"{plan}: buggy runs", *base, "buggy"),
+            "decoys": proof.num("Decoys", *base, "decoys"),
+            "passes": proof.num("This plan passes", *base, "passes"),
+            "runs": proof.num("Runs", *base, "runs"),
+            "buggy": proof.num("Buggy runs", *base, "buggy"),
             "features": Table(plan, ("Size feature", "AUC (buggy vs clean)", level_name("interval_90_base"),
                                      "Interval holds one half (no cue)"), features,
                               f"{proof.file} -> {key_text(base)}.features.<feature>.{{auc, interval_90_base, "
@@ -371,7 +371,9 @@ def ceiling(root=None) -> dict:
             "overall": [br_rate("Canaries flagged", "recall", "overall"),
                         br_rate("Clean runs passed", "specificity", "overall")],
             "tiers": [br_rate(f"{tier.capitalize()} tier flagged", "recall", "by_tier", tier) for tier in TIERS],
-            "by_class": [br_rate(bug, "recall", "by_class", bug) for bug in CLASSES],
+            "by_class": Table("Canaries flagged per class (exploratory)", ("Class", "Flagged", "Interval"),
+                              tuple((bug, br_rate(bug, "recall", "by_class", bug)) for bug in CLASSES),
+                              f"{br.file} -> recall.by_class.<class>.{{hits, of, value, interval_95_jeffreys}}"),
         },
     }
 
@@ -390,6 +392,9 @@ def tripwires(root=None) -> dict:
     if arm.get(("arm",)) != "L" or t.get(("batch",)) != "tripwire-test-1":
         raise ViewError("the C6 label names ceiling arm L and tripwire-test-1, but the files say otherwise")
     jeffreys = br.get(("interval",))
+    if "B06 obvious" not in str(t.get(("headline", "note"))):
+        raise ViewError(f"{t.file}: the headline note does not say B06 obvious is left out; the B06 label would be "
+                        "wrong")
 
     def gate(label: str, key: str) -> Gate:
         return Gate(t.rate(label, ("bars", key), "successes", "n", "raw", "beta_90"),
@@ -420,10 +425,19 @@ def tripwires(root=None) -> dict:
             "llm_batches": arm.num("LLM batches", "batches"),
             "llm_model": arm.num("LLM model", "cells", "skeptic_d", "models", 0),
             "tripwire_batch": t.num("Tripwire batch", "batch"),
-            "llm": [br.rate(f"LLM {bug}", ("recall", "by_class", bug), "hits", "of", "value",
-                            "interval_95_jeffreys", jeffreys) for bug in ("B06", "B09")],
-            "tripwires": [t.rate(f"Tripwires {bug}", ("per_class", bug, "headline_fired"), "successes", "n", "raw",
-                                 "beta_90") for bug in ("B06", "B09")],
+            # The tripwires' B06 headline leaves out the obvious tier (rule L1 plants and detects the same thing), so
+            # the LLM's B06 subtle tier is shown too, and the tripwire side carries the headline's own note.
+            "llm": [br.rate("LLM B06, both tiers", ("recall", "by_class", "B06"), "hits", "of", "value",
+                            "interval_95_jeffreys", jeffreys),
+                    br.rate("LLM B06, subtle tier", ("recall", "by_class_and_tier", "B06 subtle"), "hits", "of",
+                            "value", "interval_95_jeffreys", jeffreys),
+                    br.rate("LLM B09, both tiers", ("recall", "by_class", "B09"), "hits", "of", "value",
+                            "interval_95_jeffreys", jeffreys)],
+            "tripwire_note": t.num("Tripwire headline", "headline", "note"),
+            "tripwires": [t.rate("Tripwires B06, headline (subtle tier)", ("per_class", "B06", "headline_fired"),
+                                 "successes", "n", "raw", "beta_90"),
+                          t.rate("Tripwires B09, both tiers", ("per_class", "B09", "headline_fired"), "successes",
+                                 "n", "raw", "beta_90")],
         },
     }
 
