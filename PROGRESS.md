@@ -2413,6 +2413,13 @@ and after). Plan: `~\.claude\plans\run-rq1-for-skeptic-b-twinkling-shell.md`. Da
   pass 20 of 20, `eval.ceiling --arm L` ran once (SOLVABLE). Nothing is running or interrupted.
 
 ## Decisions
+- **No pip install or upgrade until the RQ4 results are committed (Balaji, 2026-12-05, change C2 of the demo
+  frontend design, `docs/plans/demo_frontend.md`):** found in the 2026-12-05 design session. A new or upgraded
+  package can pull numpy, pandas or scikit-learn, which changes `tripwire_ledger.tripwire_identity` (LIBRARIES; the
+  regression check turns pending mid-RQ4) and `scientist.creation_fields` (new `rq4-b09` runs would differ from the
+  bank). The demo frontend uses Streamlit 1.66.1 as installed (`requirements.lock`).
+- **Demo frontend design (proposed by the Claude Code design session 2026-12-05, checked by Claude in chat, accepted
+  by Balaji 2026-12-05):** `docs/plans/demo_frontend.md`, open-question answers 1-6 and changes C1-C9.
 - **pytest time (proposed by Claude in chat, accepted by the student, 2026-12-01):** the same code gave `pytest -q`
   medians of 29.49 s and 22.24 s (2026-11-30, 3 runs each), so no more test moves. Measure the median of 3 runs
   alone: under 28 s fine, 28-30 s a warning, 30 s or more stop.
