@@ -99,6 +99,8 @@ Claude updates this at the end of every mission. If a mission stops early, write
 
 **M7 Lab Monitor and the game**
 - [ ] 7.1 Dashboard pages
+  - Demo frontend for the 2026-12-15 judging (`app/`, `docs/plans/demo_frontend.md`): Part 1 of 3 built
+    2026-12-05 (loader, read-only ledger verify, guard, Home). It is a read-only subset of 7.1.
 - [ ] 7.2 Beat the Skeptic
 
 **M8 Results and write-up**
@@ -113,11 +115,35 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** a demo frontend for the 2026-12-15 one-to-one judging; then build-order row 10 (RQ4 code and
 lock) from B3.
 
-**Stopped at:** row 10 B2 DONE and pushed (`27d26a8`; `origin/main` at `27d26a8`). NEXT: a demo frontend for the
-2026-12-15 one-to-one judging that shows only finished and already-analysed work (never `rq4-bank-1` or anything
-blind), starting with a read-only design session. Then B3 in the student's window (first confirm the Google Drive
-copies of the 2026-11-23 backups and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried
-forward. `rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+**Stopped at:** demo frontend Part 1 DONE (not pushed). NEXT: demo frontend Part 2 (`app/views.py`, `app/charts.py`,
+pages 3-6, the page-7 rate labels of change C7; `docs/plans/demo_frontend.md` section 9), then Part 3 (pages 2, 7,
+8, offline rehearsal) before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of
+the 2026-11-23 backups and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward.
+`rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Demo frontend, design and Part 1 (2026-12-05, Opus)
+- **Design** (`e1a3836`): `docs/plans/demo_frontend.md` (read-only design session 2026-12-05, checked by Claude in
+  chat, accepted by Balaji 2026-12-05: open questions 1-6, changes C1-C9). Decision C2 (no pip until the RQ4 results
+  are committed) is under Decisions. Streamlit 1.66.1 as installed; nothing installed or upgraded.
+- **Part 1** (`29a616b`, review fixes `d29a013`): `app/loader.py` (the only reader: an allowlist of 14 exact files,
+  `HIDDEN_KEYS` removed before any page sees them, root inside or above the repo refused, links refused; read-only
+  ledger verify over a `mode=ro` URI with the same problems as `Ledger.verify()` and the same anchor check, failing
+  closed on a journal file, a missing database or an unreadable anchor; entry contents for seq 1-12 only),
+  `app/guard.py` (pure `problems(options)` plus `require_safe(st)`, called first by every page), `app/Home.py` (page 1,
+  words only), `.streamlit/config.toml` (no usage statistics, 127.0.0.1, headless, no email prompt, no file watcher),
+  `tests/app_fixtures.py` and `tests/test_app_loader.py` (82 fast tests, 1 slow; the symlink test skips because this
+  account cannot create links).
+- **C3 findings:** the module-level code of `canary.config`, `canary.prereg`, `canary.ledger` and `canary.drift` is
+  constants, paths, decorators and imports (stdlib, yaml, numpy, scipy): no `.env` load, no file open, no connection.
+  `app/loader.py` still computes ROOT from `__file__` and imports only `canary.ledger` (`_entry_hash`,
+  `GENESIS_HASH`). A fresh-interpreter test checks that importing the app modules opens no file, database or socket
+  and loads no `dotenv`.
+- **Done when:** `python -B -c "from app import loader; print(loader.ledger_verify_ro())"` -> "Ledger verify
+  (read-only): OK, 5033 entries, anchor entry 5033 match True, head c00ed30e4e0c"; `data/canary.db` and
+  `data/sealed.db` mtimes unchanged (2026-11-23 19:06:26 and 18:18:38 IST). `pytest -q` 1450 passed, 1 skipped:
+  24.16 / 23.08 / 23.11 s, median 23.11 s; `pytest -m slow` 281 passed, 3 skipped (the known B06 skips), 0 failed;
+  both lock checks OK at the start and the end.
+- **Start the app:** `.venv\Scripts\python.exe -B -m streamlit run app\Home.py`, then open http://127.0.0.1:8501.
 
 ### Row 10 B2 (2026-11-30 to 2026-12-02, Opus): correction 3, Part T, B2 parts 1-4, /challenge, corrections 4-5
 Facts from `git log`, plan sections 16-18 (`docs/plans/mission_4_2_hidden_truth.md`) and the six B2 printouts (outside
