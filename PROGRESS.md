@@ -115,11 +115,48 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** a demo frontend for the 2026-12-15 one-to-one judging; then build-order row 10 (RQ4 code and
 lock) from B3.
 
-**Stopped at:** demo frontend Part 1 DONE (not pushed). NEXT: demo frontend Part 2 (`app/views.py`, `app/charts.py`,
-pages 3-6, the page-7 rate labels of change C7; `docs/plans/demo_frontend.md` section 9), then Part 3 (pages 2, 7,
-8, offline rehearsal) before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of
+**Stopped at:** demo frontend Part 2 DONE (4 commits, not pushed). NEXT: demo frontend Part 3 (pages 2, 7, 8 with
+the C7 rate labels found in Part 2, `app/README.md`, offline rehearsal with Wi-Fi off, 7-minute dry run;
+`docs/plans/demo_frontend.md` section 9) before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of
 the 2026-11-23 backups and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward.
 `rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Demo frontend, Part 2 (2026-12-05, Opus)
+- **Built** (`50cabb6` views, `9389308` charts and pages 3-6, `231d130` review fixes): `app/views.py` (one pure
+  function per page, no Streamlit; every value a `Num` with its file and key, rates as the file's own "k of n" plus
+  the file's interval, interval levels read from the key names or the file; refuses a wrong shape, a rate without
+  whole counts or a two-number interval, the C6 label if the files name other batches, page 3's "same batch" if the
+  two RQ1 files differ, and page 6's "B06 subtle tier" label if the tripwire headline note does not say B06 obvious
+  is left out), `app/charts.py` (Agg backend, `Figure` never attached to pyplot and never saved, intervals as error
+  bars from the file's low to high end; the Streamlit blocks that always add "source: <file> -> <key>"),
+  `app/pages/3_RQ1.py`, `4_Bugs_and_controls.py`, `5_Ceiling.py`, `6_Tripwires.py`.
+- **Shown:** page 3 aggregates of `rq1_skeptic_a.json` and Skeptic B from `rq1_comparison.json` plus the two RQ1
+  figures (never `records`); page 4 the catalog (10 x 2 from `config/bug_classes.yaml`) and the decoy proof's script
+  features only (its result features, which include effect size, are not shown); page 5 arm L's outcome, T1-T3 with
+  97.5% base-level intervals, bars and stored test results, and the breakdown under an "exploratory" banner; page 6
+  the locked bars, per class, B09 not covered, and the LLM's B06 (both tiers and subtle tier) and B09 beside the
+  tripwires under the C6 label verbatim, each side with its own k of n and interval.
+- **Tests:** `tests/test_app_views.py` (H9 per page against made-up fixtures, refusals, formatting, open / sqlite /
+  listing / socket spies over the views, a fresh-interpreter import probe, no hand-typed numbers, no Streamlit),
+  `tests/test_app_pages.py` (static checks; slow AppTests of pages 3-6 on tmp_path fixtures: every view value on
+  screen with its source and no other metric, no run ID or hidden list, C6 and "exploratory" labels, only allowlisted
+  files opened and no database, the guard per page, a broken file stops the page; matplotlib in memory).
+  `tests/app_fixtures.py` gained `build_page_root` (realistic made-up files; Part 1's helpers unchanged).
+  `tests/test_app_loader.py`, two changes needed by Part 2: matplotlib is allowed in `charts.py` only, and the
+  network/env import check walks app files by path, so it now covers `app/pages/` too (it failed on the subfolder).
+- **C7 finding (code and plan text only; no blind data read):** every `rates.*` entry of `eval/results/rq4/power.json`
+  comes from analysed batches. `skeptic_d`: ceiling arm L (`task-dev-2` + `ceiling-ext`), from
+  `arm_L_breakdown.json` and `design_rerun.json` (`eval/rq4_power.py` `bank_rates`, module docstring lines 7-10;
+  plan section 15 item 4). `tripwire_v1`: `tripwire-test-1` (per-class `any_flag` and headline specificity of
+  `test_tripwire-test-1.json`; `real_guard_tested` via `design_rerun.json`). `union`: per run, flag if either, on
+  `ceiling-ext` (both roles from the ledger) and `task-dev-2` (skeptic_d from the ledger, tripwire records of the dev
+  loop, which is tripwire development data), from `design_rerun.json` (`measured_counts`, 4.1 sitting 1 above), with
+  its B06 obvious count derived as 3 of 3 (unique fit, plan section 15 item 4). None from `rq4-bank-1` or `rq4-b09`.
+- **Done when:** one-off AppTest (not saved) of `app/Home.py` and pages 3-6 on the real repo: 0 exceptions and 0
+  `st.error` on each. `pytest -q` 1520 passed, 1 skipped: 24.20 / 25.60 / 25.28 s, median 25.28 s; `pytest -m slow`
+  303 passed, 3 skipped, 0 failed; both lock checks OK at the start and the end; `data/canary.db` and `data/sealed.db`
+  mtimes unchanged (2026-11-23T19:06:26 and 2026-11-23T18:18:38). Looked at pages 3-6 in a local browser on
+  127.0.0.1 (no request left the machine).
 
 ### Demo frontend, design and Part 1 (2026-12-05, Opus)
 - **Design** (`e1a3836`): `docs/plans/demo_frontend.md` (read-only design session 2026-12-05, checked by Claude in
