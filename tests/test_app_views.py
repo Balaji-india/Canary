@@ -100,26 +100,45 @@ def fmt(value):
 
 
 def test_rq1_view_shows_the_aggregates_and_skeptic_b_beside_a(all_views):
+    """Part 3a (P5): the assertions of Part 2 on the new layout. Skeptic A is shown once, from rq1_skeptic_a.json,
+    beside Skeptic B from rq1_comparison.json; the comparison's own Skeptic A entry is never shown."""
     v = all_views["rq1"]
-    assert [r.text for r in v["headline"][:2]] == ["23 of 25", "8 of 12"]
-    assert v["headline"][2].text == "0.123" and v["headline"][2].interval.value == [-0.052, 0.317]
-    assert v["headline"][0].interval_name == "90% interval"
-    assert [r["model"].text for r in v["comparison"]] == ["fake-model:1b", "other-model:2b"]
-    assert [r["recall"].text for r in v["comparison"]] == ["23 of 25", "19 of 25"]
+    a, b = v["reviewers"]
+    assert [a["recall"].text, a["specificity"].text] == ["23 of 25", "8 of 12"]
+    assert a["j"].text == "0.123" and a["j"].interval.value == [-0.052, 0.317]
+    assert a["recall"].interval_name == "90% interval"
+    assert [r["model"].text for r in v["reviewers"]] == ["fake-model:1b", "other-model:2b"]
+    assert [r["recall"].text for r in v["reviewers"]] == ["23 of 25", "19 of 25"]
+    assert {n.file for n in views.numbers(a)} == {"eval/results/rq1_skeptic_a.json"}
+    assert {n.file for n in views.numbers(b)} == {"eval/results/rq1_comparison.json"}
+    assert [r.text for r in v["detail"]] == ["4 of 25", "5 of 6", "3 of 6"]
+    assert [r.label for r in v["detail"]] == ["Skeptic A: right bug class named", "Skeptic A: controls passed",
+                                             "Skeptic A: shams passed"]
+    assert not [n for n in views.numbers(v) if n.key[:2] == ("reviewers", "skeptic_a")]
     assert [i.data for i in v["figures"]] == [fx.PNG_RECALL, fx.PNG_SPECIFICITY]
     assert [i.source for i in v["figures"]] == ["eval/figures/rq1_recall.png", "eval/figures/rq1_specificity.png"]
 
 
 def test_bugs_page_shows_ten_classes_by_two_tiers_and_the_decoy_proof_only(all_views):
+    """Part 3a (P6): the largest plan as decoys vs old design in one table, the other plan as its two pass results."""
     v = all_views["bugs_and_controls"]
     table = v["catalog"]
     assert [row[0] for row in table.rows] == fx.CLASSES
     assert [len(row) for row in table.rows] == [4] * 10
     assert table.rows[3][2].text == "made-up obvious bug 3" and table.rows[3][3].key == ("B04", "subtle")
-    assert [p["name"] for p in v["plans"]] == list(fx.page_documents()["decoy_proof"]["script_features"])
-    assert v["plans"][1]["features"].rows[1][1].text == "0.181"
+    d = v["decoys"]
+    assert d["plan"] == "fake plan A" and (d["with_label"], d["without_label"]) == ("decoys", "no decoys (old design)")
+    assert [r[0] for r in d["features"].rows] == ["line_count", "helper_chars"]
+    assert d["features"].rows[1][4].text == "0.181" and d["features"].rows[1][6].text == "no"
+    assert d["features"].rows[1][1].key == ("script_features", "fake plan A, decoys", "features", "helper_chars", "auc")
+    assert [p.text for p in d["passes"]] == ["yes", "no"] and [n.text for n in d["size"]] == ["22", "11"]
+    assert [(o["plan"], [p.text for p in o["passes"]]) for o in d["others"]] == [("fake plan B (9 runs)",
+                                                                                  ["yes", "no"])]
+    assert d["interval_name"] == "90% base-level bootstrap interval"
     text = repr(v)
     assert fx.NOT_SHOWN not in text and "result_features" not in text and "effect" not in text
+    shown_keys = [n.key for n in views.numbers(v)]
+    assert not [k for k in shown_keys if "fake plan B" in str(k) and "features" in k]  # the smaller plan: passes only
 
 
 def test_ceiling_view_takes_the_level_from_the_file_and_labels_the_breakdown_exploratory(all_views):
@@ -226,6 +245,244 @@ def test_a_catalog_without_exactly_the_ten_classes_is_refused(root, tmp_path):
     fx.doc_path(copy, "bug_catalog").write_text(yaml.safe_dump(catalog), encoding="utf-8")
     with pytest.raises(views.ViewError, match="exactly the classes"):
         views.bugs_and_controls(copy)
+
+
+def edited_files(root: Path, tmp_path: Path, changes: dict) -> Path:
+    """A copy of the made-up repository with several files changed (name -> function editing its content)."""
+    import shutil
+    copy = Path(shutil.copytree(root, tmp_path / "copy"))
+    for name, change in changes.items():
+        content = fx.page_documents()[name]
+        change(content)
+        fx.doc_path(copy, name).write_text(json.dumps(content), encoding="utf-8")
+    return copy
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["reviewers"]["skeptic_a"]["any_flag_recall"].update(successes=22),
+    lambda d: d["reviewers"]["skeptic_a"]["specificity"]["combined"].update(n=13),
+    lambda d: d["reviewers"]["skeptic_a"]["any_flag_recall"].update(interval_90=[0.5, 0.9]),
+    lambda d: d["reviewers"]["skeptic_a"]["youden_j"].update(observed_j=0.5),
+    lambda d: d["reviewers"]["skeptic_a"]["youden_j"].update(interval=[0.1, 0.2]),
+    lambda d: d["reviewers"]["skeptic_a"].update(models={"another-model:7b": "f" * 64}),
+])
+def test_skeptic_a_is_refused_when_the_two_rq1_files_disagree(root, tmp_path, change):
+    """Part 3a (P5): Skeptic A is shown once, from the RQ1 file; the comparison file must agree with it."""
+    with pytest.raises(views.ViewError, match="disagree on Skeptic A"):
+        views.rq1(edited_root(root, tmp_path, "rq1_comparison", change))
+
+
+@pytest.mark.parametrize("name, change, match", [
+    ("decoy_proof", lambda d: d["script_features"].pop("fake plan B (9 runs), no decoys (old design)"),
+     "every plan needs"),
+    ("decoy_proof", lambda d: d["script_features"]["fake plan A, decoys"].update(runs=23), "differ in runs"),
+    ("decoy_proof", lambda d: d["script_features"]["fake plan A, decoys"]["features"].pop("helper_chars"),
+     "different size features"),
+    ("decoy_proof", lambda d: d["script_features"]["fake plan B (9 runs), decoys"].update(decoys=False),
+     "does not fit"),
+    ("decoy_proof", lambda d: [d["script_features"][p].update(runs=22) for p in list(d["script_features"])],
+     "no single largest"),
+])
+def test_the_decoy_pairs_are_refused_when_the_file_does_not_pair_up(root, tmp_path, name, change, match):
+    with pytest.raises(views.ViewError, match=match):
+        views.bugs_and_controls(edited_root(root, tmp_path, name, change))
+
+
+def test_a_ceiling_verdict_that_does_not_match_its_interval_and_bar_is_refused(root, tmp_path):
+    """Part 3a (P7): the pass rule line says 'lower end above bar -> passed'; the file must agree with itself."""
+    copy = edited_root(root, tmp_path, "ceiling_arm_l", lambda d: d["cells"]["skeptic_d"]["tests"].update(T1=False))
+    with pytest.raises(views.ViewError, match="pass rule"):
+        views.ceiling(copy)
+
+
+def test_the_pass_rule_lines_take_every_value_from_the_file(all_views):
+    tests = all_views["ceiling"]["tests"]
+    assert [views.pass_rule(t) for t in tests] == [
+        "Pass rule: lower end of the interval above 0.050 -> 0.211 -> passed",
+        "Pass rule: lower end of the interval above 0.650 -> 0.605 -> not passed",
+        "Pass rule: lower end of the interval above 0.010 -> 0.031 -> passed"]
+
+
+# ---- Part 3a: takeaways (claims only when the values make them true; numbers from file keys) ------------------------
+
+NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+COUNT_WORDS = {"two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
+
+
+def check_takeaway(t: views.Takeaway) -> None:
+    """Every number in the sentence is the text of a value it cites or of a Derived count, every count word is a
+    Derived count, and each cited value equals its key in the made-up file."""
+    allowed = {x for n in t.used for x in NUMBER.findall(n.text)} | {x for d in t.derived
+                                                                     for x in NUMBER.findall(d.text)}
+    assert set(NUMBER.findall(t.text)) <= allowed, (t.text, allowed)
+    words = {w.strip(".,;:()").lower() for w in t.text.split()}
+    assert words & COUNT_WORDS <= {d.text.lower() for d in t.derived}, t.text
+    for num in t.parts():
+        assert num.value == fixture_value(num.file, num.key), num
+
+
+def rq1_all_true(d):
+    d.update(flagged=d["reviewed"])
+    d["overall"]["any_flag_pooled"].update(successes=25)
+    d["specificity"]["combined"].update(successes=0)
+
+
+def cmp_all_true(d):
+    d["reviewers"]["skeptic_a"]["any_flag_recall"].update(successes=25)
+    d["reviewers"]["skeptic_a"]["specificity"]["combined"].update(successes=0)
+
+
+def fixture_value_in(copy: Path, file: str, key: tuple):
+    value = json.loads(copy.joinpath(*file.split("/")).read_text(encoding="utf-8"))
+    for part in key:
+        value = value[part]
+    return value
+
+
+def check_takeaway_in(copy: Path, t: views.Takeaway) -> None:
+    allowed = {x for n in t.used for x in NUMBER.findall(n.text)} | {x for d in t.derived
+                                                                     for x in NUMBER.findall(d.text)}
+    assert set(NUMBER.findall(t.text)) <= allowed, t.text
+    for num in t.parts():
+        assert num.value == fixture_value_in(copy, num.file, num.key), num
+
+
+def test_the_rq1_takeaway_states_counts_when_the_claim_does_not_hold(all_views):
+    t = all_views["rq1"]["takeaway"]
+    assert t.text == ("Skeptic A flagged 31 of 37 runs: it caught 23 of 25 canaries and passed 8 of 12 clean runs "
+                      "(Youden's J 0.123, interval -0.052 to 0.317).")
+    assert "every" not in t.text
+    check_takeaway(t)
+
+
+def test_the_rq1_takeaway_claims_every_run_only_when_the_file_makes_it_true(root, tmp_path):
+    copy = edited_files(root, tmp_path, {"rq1_skeptic_a": rq1_all_true, "rq1_comparison": cmp_all_true})
+    t = views.rq1(copy)["takeaway"]
+    assert t.text == ("Skeptic A flagged every run: it caught every canary but passed no clean run, so it cannot tell "
+                      "buggy from clean (Youden's J 0.123; its interval, -0.052 to 0.317, includes zero).")
+    check_takeaway_in(copy, t)
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda a: a.update(flagged=a["reviewed"] - 1),
+    lambda a: a["overall"]["any_flag_pooled"].update(successes=24),
+    lambda a: a["specificity"]["combined"].update(successes=1),
+    lambda a: a["discrimination"].update(interval=[0.01, 0.3]),
+])
+def test_the_rq1_claim_is_dropped_when_any_part_of_it_is_false(root, tmp_path, spoil):
+    def a_change(d):
+        rq1_all_true(d)
+        spoil(d)
+
+    def c_change(d):
+        cmp_all_true(d)
+        probe = fx.page_documents()["rq1_skeptic_a"]
+        rq1_all_true(probe)
+        spoil(probe)
+        ref = d["reviewers"]["skeptic_a"]
+        ref["any_flag_recall"].update(successes=probe["overall"]["any_flag_pooled"]["successes"])
+        ref["specificity"]["combined"].update(successes=probe["specificity"]["combined"]["successes"])
+        ref["youden_j"].update(interval=probe["discrimination"]["interval"])
+
+    t = views.rq1(edited_files(root, tmp_path, {"rq1_skeptic_a": a_change, "rq1_comparison": c_change}))["takeaway"]
+    assert "every" not in t.text and "cannot tell" not in t.text and t.text.startswith("Skeptic A flagged ")
+
+
+def test_the_ceiling_takeaway(root, tmp_path, all_views):
+    t = all_views["ceiling"]["takeaway"]
+    assert t.text == "The ceiling check's outcome is INCONCLUSIVE: T1 passed, T2 not passed, T3 passed."
+    check_takeaway(t)
+
+    def solvable(d):
+        d["outcome"].update(outcome="SOLVABLE")
+        d["cells"]["skeptic_d"]["tests"].update(T2=True)
+        d["bars"].update(AUC=0.6)
+
+    copy = edited_root(root, tmp_path, "ceiling_arm_l", solvable)
+    t = views.ceiling(copy)["takeaway"]
+    assert t.text == "A much larger model can do the task: all three locked tests passed."
+    assert [d.text for d in t.derived] == ["three"] and len(t.derived[0].inputs) == 3
+    assert all(n.value is True for n in t.derived[0].inputs)
+    check_takeaway_in(copy, t)
+
+
+def test_the_ceiling_claim_needs_the_solvable_outcome_and_every_test(root, tmp_path):
+    copy = edited_root(root, tmp_path, "ceiling_arm_l", lambda d: d["outcome"].update(outcome="SOLVABLE"))
+    t = views.ceiling(copy)["takeaway"]  # T2 still false in the made-up file
+    assert t.text == "The ceiling check's outcome is SOLVABLE: T1 passed, T2 not passed, T3 passed."
+
+
+def test_the_tripwire_takeaway(root, tmp_path, all_views):
+    t = all_views["tripwires"]["takeaway"]
+    assert t.text == "The locked test outcome is FAILED: chain canaries fired 40 of 43; clean runs passed 37 of 40."
+    check_takeaway(t)
+
+    def passed(d):
+        d["bars"].update(outcome="PASSED")
+        d["bars"]["recall_fired_chain"].update(successes=43)
+
+    copy = edited_root(root, tmp_path, "tripwire_test", passed)
+    t = views.tripwires(copy)["takeaway"]
+    assert t.text == ("The locked test passed: every chain canary fired, and 3 of 40 clean runs raised a false "
+                      "alarm.")
+    (alarms,) = t.derived
+    n, k = alarms.inputs
+    assert int(alarms.text) == n.value - k.value == 3
+    assert alarms.how == "bars.specificity.n - bars.specificity.successes"
+    check_takeaway_in(copy, t)
+
+
+def test_the_tripwire_takeaway_with_no_false_alarm_and_with_a_missed_canary(root, tmp_path):
+    def clean(d):
+        d["bars"].update(outcome="PASSED")
+        d["bars"]["recall_fired_chain"].update(successes=43)
+        d["bars"]["specificity"].update(successes=40)
+
+    t = views.tripwires(edited_root(root, tmp_path, "tripwire_test", clean))["takeaway"]
+    assert t.text == "The locked test passed: every chain canary fired, and no clean run raised a false alarm."
+    assert t.derived == ()
+
+    def missed(d):
+        d["bars"].update(outcome="PASSED")
+
+    t = views.tripwires(edited_root(root, tmp_path / "second", "tripwire_test", missed))["takeaway"]
+    assert "every" not in t.text and "fired 40 of 43" in t.text
+
+
+def test_the_bugs_takeaway(root, tmp_path, all_views):
+    t = all_views["bugs_and_controls"]["takeaway"]
+    assert t.text == ("Ten bug classes, each with an obvious and a subtle version; decoys remove the size cue that "
+                      "the old design left.")
+    assert [(d.text, d.file) for d in t.derived] == [("Ten", "config/bug_classes.yaml")]
+    assert len(all_views["bugs_and_controls"]["catalog"].rows) == 10
+    check_takeaway(t)
+    copy = edited_root(root, tmp_path, "decoy_proof",
+                       lambda d: d["script_features"]["fake plan B (9 runs), decoys"].update(passes=False))
+    t = views.bugs_and_controls(copy)["takeaway"]
+    assert "remove the size cue" not in t.text
+    assert t.text.endswith("decoy proof: decoys plans pass: yes, no; old design passes: no, no.")
+
+
+# ---- Part 3a: the Sources table lists every shown value's file and key ----------------------------------------------
+
+@pytest.mark.parametrize("page", sorted(views.PAGES))
+def test_the_sources_rows_name_every_shown_values_file_and_key(page, all_views):
+    v = all_views[page]
+    rows = views.source_rows(v)
+    for num in views.numbers(v):
+        assert any(f == num.file and views.key_text(num.key) in keys.split("; ") for _, f, keys in rows), num
+    for unit in views.units(v):
+        if isinstance(unit, views.Image):
+            assert (f"{unit.label} (figure)", unit.file, "the whole image") in rows
+        if isinstance(unit, views.Takeaway):
+            for d in unit.derived:
+                assert any(f == d.file and f"{d.text} = {d.how}" in keys.split("; ") for _, f, keys in rows), d
+    assert all(f in FILE_OF for _, f, _ in rows)
+
+
+def test_short_file_and_count_words():
+    assert views.short_file("eval/results/ceiling/arm_L.json") == "arm_L.json"
+    assert [views.count_word(n) for n in (3, 10, 11)] == ["three", "ten", "11"]
 
 
 def test_the_view_classes_are_the_real_catalogs_classes():

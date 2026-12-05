@@ -94,6 +94,44 @@ def test_charts_choose_the_agg_backend_before_importing_figures():
         "from matplotlib.backends.backend_agg import FigureCanvasAgg")
 
 
+def test_pages_draw_charts_images_and_tables_only_through_charts():
+    """Part 3a (P2, P6): the fixed chart width and the body-size tables live in app/charts.py, so a page cannot
+    bypass them."""
+    for page in PAGES:
+        called = {ast.unparse(n.func) for n in ast.walk(tree_of(APP_DIR / "pages" / page)) if isinstance(n, ast.Call)}
+        assert not called & {"st.pyplot", "st.image", "st.table", "st.metric", "st.caption"}, page
+
+
+def test_charts_render_at_the_fixed_width_and_fit_one_screen():
+    """Part 3a (P2): every chart is CHART_WIDTH pixels wide on screen (about two-thirds of the ~900-pixel page body
+    at 1366x768) and at most MAX_HEIGHT_IN inches tall at 100 pixels per inch (one screen below Streamlit's header)."""
+    from app import charts
+    assert charts.CHART_WIDTH <= 2 * 900 / 3 and charts.FIG_WIDTH_IN * charts.PX_PER_INCH == charts.CHART_WIDTH
+    assert charts.MAX_HEIGHT_IN * charts.PX_PER_INCH <= 768 - 150
+    tree = tree_of(APP_DIR / "charts.py")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("st.pyplot", "st.image"):
+            assert {k.arg: ast.unparse(k.value) for k in node.keywords}.get("width") == "CHART_WIDTH"
+    many = [(f"B{i:02d}", 0.5, 0.25, 0.75) for i in range(1, 31)]
+    for fig in (charts.interval_chart(many, xlabel="x"),
+                charts.paired_chart([r[0] for r in many], [("a", [r[1:] for r in many]), ("b", [r[1:] for r in many])],
+                                    xlabel="x")):
+        width, height = fig.get_size_inches()
+        assert width == charts.FIG_WIDTH_IN and height <= charts.MAX_HEIGHT_IN
+    width, height = charts.interval_chart(many[:4], xlabel="x").get_size_inches()
+    assert height < charts.MAX_HEIGHT_IN  # a short chart stays short
+
+
+def test_markdown_escaping_keeps_file_text_as_typed():
+    from app import charts
+    for text in ("X_train/y_train", "a | b", "$x$", "[link](http://x)", "**bold**", "<b>", "feature = y + noise",
+                 "0.500 to 0.500", "-0.021"):
+        assert plain(charts.escape(text)) == text == charts.unescape(charts.escape(text))
+        assert not [ch for i, ch in enumerate(charts.escape(text)) if ch in "_*|$[]<>"
+                    and (i == 0 or charts.escape(text)[i - 1] != "\\")]
+    assert md_tables([charts.md_table(("A", "B"), [("x|y", "z_1")])]) == [[["A", "B"], ["x|y", "z_1"]]]
+
+
 # ---- slow: AppTest of pages 3-6 on the made-up repository ---------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -131,24 +169,65 @@ def units(view):
         yield view
 
 
+PUNCT = set(__import__("string").punctuation)
+
+
+def plain(markdown: str) -> str:
+    """What the reader sees of a Markdown source: backslash escapes removed. Written here, not taken from
+    app.charts, so the test does not trust the code it checks."""
+    out, i = [], 0
+    while i < len(markdown):
+        if markdown[i] == "\\" and i + 1 < len(markdown) and markdown[i + 1] in PUNCT:
+            out.append(markdown[i + 1])
+            i += 2
+        else:
+            out.append(markdown[i])
+            i += 1
+    return "".join(out)
+
+
+def md_tables(sources: list[str]) -> list[list[list[str]]]:
+    """Every Markdown table on the page as rows of plain cell texts (header first, the --- line dropped)."""
+    import re
+    tables = []
+    for source in sources:
+        lines = source.split("\n")
+        if len(lines) < 2 or not lines[0].startswith("| ") or not re.fullmatch(r"\|(---\|)+", lines[1]):
+            continue
+        tables.append([[plain(c.strip()) for c in re.split(r"(?<!\\)\|", line)[1:-1]]
+                       for n, line in enumerate(lines) if n != 1])
+    return tables
+
+
 def rendered(at) -> dict[str, list]:
-    tables = [t.value for t in at.table]
+    markdown = [m.value for m in at.markdown]
     return {
         "metrics": [(m.label, m.value) for m in at.metric],
-        "captions": [c.value for c in at.caption],
-        "markdown": [m.value for m in at.markdown] + [i.value for i in at.info] + [w.value for w in at.warning],
-        "tables": [df.astype(str).values.tolist() for df in tables],
-        "text": " ".join([t.value for t in at.title] + [s.value for s in at.subheader] + [m.value for m in at.markdown]
-                         + [c.value for c in at.caption] + [i.value for i in at.info] + [w.value for w in at.warning]
-                         + [f"{m.label} {m.value}" for m in at.metric] + [df.to_string() for df in tables]),
+        "help": {(m.label, m.value): m.proto.help for m in at.metric},
+        "captions": [plain(c.value) for c in at.caption],
+        "markdown": [plain(m) for m in markdown] + [plain(i.value) for i in at.info] + [w.value for w in at.warning],
+        "tables": md_tables(markdown),
+        "text": " ".join([t.value for t in at.title] + [s.value for s in at.subheader] + [plain(m) for m in markdown]
+                         + [plain(c.value) for c in at.caption] + [i.value for i in at.info]
+                         + [w.value for w in at.warning] + [f"{m.label} {m.value} {m.proto.help}" for m in at.metric]
+                         + [df.to_string() for df in (t.value for t in at.table)]),
     }
+
+
+def sources_table(out: dict) -> list[list[str]]:
+    """The page's Sources table: the last Markdown table, headed Shown as | File | Key."""
+    table = out["tables"][-1]
+    assert table[0] == ["Shown as", "File", "Key"], table[0]
+    return table[1:]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("page, view_name", sorted(PAGES.items()))
 def test_page_shows_every_view_value_with_its_source_and_nothing_else(page, view_name, page_root, monkeypatch,
                                                                        streamlit_options):
-    """H9 on screen: each unit of the view appears with its value and its source caption; no stray metric."""
+    """H9 on screen (Part 3a: adapted to the compact sources, not weakened): each unit of the view appears with its
+    value; every shown number's file and key are in the page's Sources table (each key written out in full); a metric
+    carries its full 'file -> key' as help and its short file name below; no stray metric."""
     streamlit_options(SAFE_OPTIONS)
     monkeypatch.setattr(loader, "ROOT", page_root)
     at = run_page(page)
@@ -157,19 +236,27 @@ def test_page_shows_every_view_value_with_its_source_and_nothing_else(page, view
     from app import charts
     out = rendered(at)
     view = views.PAGES[view_name](page_root)
+    sources = sources_table(out)
+    for num in views.numbers(view):  # traceability: every shown value's own file and key
+        assert any(f == num.file and views.key_text(num.key) in keys.split("; ") for _, f, keys in sources), num
     expected_metrics = []
     for unit in units(view):
         if isinstance(unit, views.Image):
-            assert any(c == f"source: {unit.source}" for c in out["captions"]), unit.source
+            assert [f"{unit.label} (figure)", unit.file, "the whole image"] in sources, unit.file
+            assert views.short_file(unit.file) in out["captions"], unit.file
             continue
+        if isinstance(unit, views.Takeaway):
+            assert out["markdown"][0] == f"**{unit.text}**"  # the first line under the title
+            for d in unit.derived:
+                assert any(f == d.file and f"{d.text} = {d.how}" in keys.split("; ") for _, f, keys in sources), d
+            continue
+        short = views.short_file(views.numbers([unit])[0].file)
         if isinstance(unit, views.Table):
-            rows = [charts.cells(r) for r in unit.rows]
+            rows = [list(unit.columns)] + [charts.cells(r) for r in unit.rows]
             assert rows in out["tables"], unit.title
-            assert any(c.endswith(f"source: {unit.source}") or f"source: {unit.source}" in c
-                       for c in out["captions"]), unit.source
+            assert any(short in c for c in out["captions"]), short
             continue
-        caption = f"source: {unit.source}"
-        assert any(caption in c for c in out["captions"]), caption
+        assert any(short in c for c in out["captions"]), short
         label, text = (unit.rate.label, unit.rate.text) if isinstance(unit, views.Gate) else (unit.label, unit.text)
         as_metric = (label, text) in out["metrics"]
         as_note = any(f"**{label}:** {text}" in m for m in out["markdown"]) or (
@@ -177,10 +264,23 @@ def test_page_shows_every_view_value_with_its_source_and_nothing_else(page, view
         assert as_metric or as_note, (label, text)
         if as_metric:
             expected_metrics.append((label, text))
+            assert out["help"][(label, text)] == unit.source, (label, out["help"][(label, text)])
         if isinstance(unit, (views.Rate, views.Estimate, views.Gate)):
             interval = unit.rate.interval_text if isinstance(unit, views.Gate) else unit.interval_text
-            assert any(interval in c for c in out["captions"]), interval
+            assert any(interval in m for m in out["markdown"]), interval
     assert sorted(out["metrics"]) == sorted(expected_metrics)  # every number on screen comes from the view
+    assert [s.value for s in at.subheader][-1] == "Sources"
+    assert plain(at.markdown[-1].value).startswith("| Shown as | File | Key |")  # the Sources table is last
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("page", sorted(PAGES))
+def test_no_long_source_caption_is_left_under_a_number(page, page_root, monkeypatch, streamlit_options):
+    """Part 3a (P1): captions carry short file names (and chart notes), never the long 'source: file -> key'."""
+    streamlit_options(SAFE_OPTIONS)
+    monkeypatch.setattr(loader, "ROOT", page_root)
+    out = rendered(run_page(page))
+    assert out["captions"] and not [c for c in out["captions"] if "source:" in c or " -> " in c or "/" in c]
 
 
 @pytest.mark.slow
@@ -205,8 +305,49 @@ def test_page_five_labels_the_breakdown_exploratory(page_root, monkeypatch, stre
     streamlit_options(SAFE_OPTIONS)
     monkeypatch.setattr(loader, "ROOT", page_root)
     at = run_page("5_Ceiling.py")
-    assert [i.value.split(".")[0] for i in at.info] == ["Exploratory: not part of the locked test"]
+    # Part 3a (P7): the box no longer reads "Exploratory: not part of the locked test. exploratory: ...". It now
+    # starts with the file's own status as written (which says exploratory) and says "Not part of the locked test."
+    # once.
+    (box,) = [plain(i.value) for i in at.info]
+    assert box == "exploratory: made-up status. Not part of the locked test."
+    assert box.lower().count("exploratory") == 1 and box.count("Not part of the locked test") == 1
     assert any("exploratory" in s.value.lower() for s in at.subheader)
+    pass_rules = [m for m in (plain(m.value) for m in at.markdown) if "Pass rule:" in m]
+    assert [m.split("\n")[-1] for m in pass_rules] == [
+        "Pass rule: lower end of the interval above 0.050 -> 0.211 -> passed",
+        "Pass rule: lower end of the interval above 0.650 -> 0.605 -> not passed",
+        "Pass rule: lower end of the interval above 0.010 -> 0.031 -> passed"]
+
+
+@pytest.mark.slow
+def test_the_exploratory_label_is_kept_when_a_status_does_not_say_it(page_root, tmp_path, monkeypatch,
+                                                                     streamlit_options):
+    import shutil
+    copy = Path(shutil.copytree(page_root, tmp_path / "copy"))
+    content = fx.page_documents()["ceiling_arm_l_breakdown"]
+    content["status"] = "small groups"
+    fx.doc_path(copy, "ceiling_arm_l_breakdown").write_text(__import__("json").dumps(content), encoding="utf-8")
+    streamlit_options(SAFE_OPTIONS)
+    monkeypatch.setattr(loader, "ROOT", copy)
+    at = run_page("5_Ceiling.py")
+    assert [plain(i.value) for i in at.info] == ["Exploratory: small groups. Not part of the locked test."]
+
+
+@pytest.mark.slow
+def test_page_four_shows_the_largest_plan_in_one_chart_and_one_line_per_other_plan(page_root, monkeypatch,
+                                                                                    streamlit_options):
+    streamlit_options(SAFE_OPTIONS)
+    monkeypatch.setattr(loader, "ROOT", page_root)
+    at = run_page("4_Bugs_and_controls.py")
+    assert not at.exception and len(at.error) == 0
+    md = [plain(m.value) for m in at.markdown]
+    assert any(m.startswith("**fake plan B (9 runs)** — **Decoys plan passes:** yes · **Old design passes:** no")
+               for m in md)
+    assert any(m.startswith("**fake plan A** — **Decoys plan passes:** yes · **Old design passes:** no")
+               for m in md)
+    tables = md_tables([m.value for m in at.markdown])
+    assert len(tables) == 3  # the catalog, the one decoy table, the Sources table
+    assert "Decoys" not in [s.value for s in at.subheader] and len(at.get("image")) == 1
 
 
 @pytest.mark.slow
@@ -308,3 +449,26 @@ def test_a_row_of_more_than_three_values_is_refused():
     num = views.Num("x", 1, "f.json", ("x",))
     with pytest.raises(ValueError, match="at most 3"):
         charts.row(FakeSt(), [num] * 4)
+
+
+# ---- slow: Home (Part 3a, P4) --------------------------------------------------------------------------------------
+
+@pytest.mark.slow
+def test_home_numbers_the_seven_steps_with_arrows_and_writes_them_at_body_size(streamlit_options):
+    """The loop's steps numbered 1-7 with an arrow between them, and each step's text as body text (not a caption)."""
+    import re
+    from streamlit.testing.v1 import AppTest
+    streamlit_options(SAFE_OPTIONS)
+    at = AppTest.from_file(str(APP_DIR / "Home.py"), default_timeout=60).run()
+    assert not at.exception and len(at.error) == 0
+    md = [m.value for m in at.markdown]
+    (flow,) = [m for m in md if m.startswith("#### ")]
+    names = [re.sub(r"^\d+ ", "", part) for part in flow[len("#### "):].split(" → ")]
+    assert len(names) == 7 and flow.count("→") == 6
+    assert [part.split(" ")[0] for part in flow[len("#### "):].split(" → ")] == [str(i) for i in range(1, 8)]
+    (steps,) = [m for m in md if m.startswith("1. ")]
+    lines = steps.split("\n")
+    assert [line.split(". ", 1)[0] for line in lines] == [str(i) for i in range(1, 8)]
+    assert [line.split("**")[1].rstrip(":") for line in lines] == names
+    captions = [c.value for c in at.caption]
+    assert not [c for c in captions for line in lines if line.split(":** ", 1)[1] in c]

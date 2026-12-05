@@ -103,7 +103,13 @@ def page_documents() -> dict[str, object]:
                 "specificity": {"combined": _post(sp, 12, i + 1)},
                 "youden_j": {"observed_j": j, "youden_j": j - 0.01, "interval": [j - 0.2, j + 0.2]}}
 
-    rq1_cmp = {"batch": "rq1-full", "reviewers": {"skeptic_a": reviewer("fake-model:1b", 23, 8, 0.123, 6),
+    # Part 3a: page 3 shows Skeptic A once, from rq1_skeptic_a.json, and refuses if the comparison's own Skeptic A
+    # entry disagrees with it, so the comparison's Skeptic A carries the same counts, intervals and J.
+    skeptic_a = {"models": dict(rq1_a["models"]), "any_flag_recall": dict(rq1_a["overall"]["any_flag_pooled"]),
+                 "specificity": {"combined": dict(rq1_a["specificity"]["combined"])},
+                 "youden_j": {"observed_j": rq1_a["discrimination"]["observed_j"], "youden_j": 0.111,
+                              "interval": list(rq1_a["discrimination"]["interval"])}}
+    rq1_cmp = {"batch": "rq1-full", "reviewers": {"skeptic_a": skeptic_a,
                                                   "skeptic_b": reviewer("other-model:2b", 19, 7, 0.271, 8)}}
     cell = {"runs": 44, "buggy": 26, "clean": 18, "bases": 13, "flagged_buggy": 17, "flagged_clean": 2,
             "youden_j": {"value": 0.517, "interval_975_base": [0.211, 0.733]},
@@ -161,6 +167,12 @@ def page_documents() -> dict[str, object]:
             "fake plan A, no decoys (old design)": {"decoys": False, "passes": False, "runs": 22, "buggy": 11,
                                                     "features": {"line_count": feature(0.523, 3, True),
                                                                  "helper_chars": feature(0.181, 4, False)}},
+            # Part 3a: a smaller second plan, shown as one line (the real file's task-dev-2 plan).
+            "fake plan B (9 runs), decoys": {"decoys": True, "passes": True, "runs": 9, "buggy": 4,
+                                             "features": {"line_count": feature(0.444, 5, True)}},
+            "fake plan B (9 runs), no decoys (old design)": {"decoys": False, "passes": False, "runs": 9,
+                                                             "buggy": 4,
+                                                             "features": {"line_count": feature(0.222, 6, False)}},
         },
         "result_features": {"batches": [NOT_SHOWN], "features": {"effect_size": {"auc": 0.987654, "note": NOT_SHOWN}}},
     }

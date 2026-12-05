@@ -30,10 +30,10 @@ steps = [
     ("Decide in code", "Verdicts and trust numbers are computed by code, never by an LLM."),
     ("Record", "Every step goes into a hash-chained, anchored ledger that cannot be changed quietly."),
 ]
-for column, (name, text) in zip(st.columns(len(steps)), steps):
-    with column:
-        st.markdown(f"**{name}**")
-        st.caption(text)
+# Part 3a (P4): the steps numbered 1-7 with an arrow between them, then each step's text at body size and in the
+# body colour (it was a small grey caption, hard to read on a projector).
+st.markdown("#### " +" → ".join(f"{number} {name}" for number, (name, _) in enumerate(steps, start=1)))
+st.markdown("\n".join(f"{number}. **{name}:** {text}" for number, (name, text) in enumerate(steps, start=1)))
 
 st.subheader("What this demo shows")
 st.markdown(

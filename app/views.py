@@ -2,10 +2,12 @@
 
 Why a separate module: a page should only lay out values, never pick them. Each function here reads allowlisted files
 through `app.loader` (which has already removed the per-run lists, HIDDEN_KEYS) and returns plain values, each one a
-`Num` that knows its file and its key. So every number on screen can carry the caption "source: <file> -> <key>", and
-a test can check that the number equals that key in the file (design test H9). Nothing here imports Streamlit, opens a
-file itself, computes a result number, or contains one: a rate is shown as the file's own "k of n" with the file's own
-interval. The only computing is formatting (three decimals) and reading the interval level out of the key's name.
+`Num` that knows its file and its key. So every number on screen can be traced to "<file> -> <key>" (Part 3a: the
+short file name under the number, the full key in its help and in the page's Sources table, `source_rows`), and a test
+can check that the number equals that key in the file (design test H9). Nothing here imports Streamlit, opens a file
+itself, or contains a result number: a rate is shown as the file's own "k of n" with the file's own interval. The
+computing is formatting (three decimals), reading the interval level out of the key's name, and the takeaway lines
+(Part 3a): each claim in them is a comparison of file values, and the only computed counts are marked `Derived`.
 
 Design: docs/plans/demo_frontend.md (sections 2 and 6, changes C6 and C7).
 """
@@ -170,6 +172,30 @@ class Table:
 
 
 @dataclass(frozen=True)
+class Derived:
+    """A count written in a takeaway that is not stored as one key: the difference of two keys, or how many classes
+    or tests a file lists (Part 3a). `how` names what it is computed from, and the Sources table shows it."""
+
+    text: str
+    file: str
+    how: str
+    inputs: tuple[Num, ...] = ()
+
+
+@dataclass(frozen=True)
+class Takeaway:
+    """The one plain-words line under a page title (Part 3a). Built by code from file values: a claim such as "every
+    run" is written only when the values make it true, and every number in it is a `Num` of `used` or a `Derived`."""
+
+    text: str
+    used: tuple[Num, ...]
+    derived: tuple[Derived, ...] = ()
+
+    def parts(self) -> list[Num]:
+        return list(self.used) + [n for d in self.derived for n in d.inputs]
+
+
+@dataclass(frozen=True)
 class Image:
     """A figure made earlier by an eval script, shown as stored."""
 
@@ -194,6 +220,64 @@ def numbers(view) -> list[Num]:
     if isinstance(view, str):
         return []
     return view.parts()
+
+
+def units(view):
+    """Every item a page shows as one block (Num, Rate, Estimate, Gate, Table, Image, Takeaway), in view order."""
+    if isinstance(view, dict):
+        for v in view.values():
+            yield from units(v)
+    elif isinstance(view, (list, tuple)):
+        for v in view:
+            yield from units(v)
+    elif not isinstance(view, str):
+        yield view
+
+
+def short_file(file: str) -> str:
+    """The file's own name, shown under a number (Part 3a: the full 'file -> key' is in the help and the Sources
+    table, so the page stays readable on a projector)."""
+    return file.rsplit("/", 1)[-1]
+
+
+def label_of(unit) -> str:
+    return unit.rate.label if isinstance(unit, Gate) else unit.label
+
+
+def source_rows(view) -> list[tuple[str, str, str]]:
+    """The Sources table at the bottom of a page: (shown as, file, keys), one row per shown value and file; a table
+    gives one row per table row. Every key is written out in full (no shorthand), separated by '; ', so a test can
+    find each shown number's own file and key."""
+    rows = []
+
+    def add(label: str, nums: list[Num], extra: tuple[Derived, ...] = ()) -> None:
+        files = list(dict.fromkeys([n.file for n in nums] + [d.file for d in extra]))
+        for file in files:
+            keys = [key_text(n.key) for n in nums if n.file == file]
+            keys += [f"{d.text} = {d.how}" for d in extra if d.file == file]
+            rows.append((label, file, "; ".join(keys)))
+
+    for unit in units(view):
+        if isinstance(unit, Image):
+            rows.append((f"{unit.label} (figure)", unit.file, "the whole image"))
+        elif isinstance(unit, Table):
+            for row in unit.rows:
+                cells = [c for c in row if not isinstance(c, str)]
+                add(f"{unit.title}: {row[0]}" if isinstance(row[0], str) else unit.title,
+                    [p for c in cells for p in c.parts()])
+        elif isinstance(unit, Takeaway):
+            add("Takeaway line", list(unit.used), unit.derived)
+        else:
+            add(label_of(unit), unit.parts())
+    return rows
+
+
+NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def count_word(n: int) -> str:
+    """A small count as a word for a takeaway sentence ('three'); larger counts as digits."""
+    return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else str(n)
 
 
 # ---- reading values out of a file ------------------------------------------------------------------------------
@@ -251,44 +335,63 @@ def level_name(key_name: str) -> str:
 # ---- page 3: RQ1 -------------------------------------------------------------------------------------------------
 
 def rq1(root=None) -> dict:
-    """Skeptic A on rq1-full (aggregates only: the loader has removed `records`), Skeptic B beside it, the figures."""
+    """Skeptic A on rq1-full (aggregates only: the loader has removed `records`), Skeptic B beside it, the figures.
+
+    Part 3a: Skeptic A is shown once, from rq1_skeptic_a.json (the RQ1 result), beside Skeptic B from
+    rq1_comparison.json. Because the comparison's own Skeptic A entry is then not shown, the view refuses to build if
+    it disagrees with the RQ1 file on any shown count, interval or J (and, as before, if the batches differ)."""
     a = read("rq1_skeptic_a", root)
     c = read("rq1_comparison", root)
     if c.get(("batch",)) != a.get(("batch",)):  # the page says "same batch" (review fix, Part 2)
         raise ViewError(f"{c.file} and {a.file} name different batches")
     pooled = ("overall", "any_flag_pooled")
     level = level_name("interval_90")  # the rates' key; trust.discrimination uses the same percentiles for J
-
-    def reviewer(role: str, label: str) -> dict:
-        base = ("reviewers", role)
-        return {
-            "label": label,
-            "model": c.num(f"{label}: model", *base, "models"),
-            "recall": c.rate(f"{label}: canaries flagged", base + ("any_flag_recall",), "successes", "n", "raw",
-                             "interval_90"),
-            "specificity": c.rate(f"{label}: clean runs passed", base + ("specificity", "combined"), "successes",
-                                  "n", "raw", "interval_90"),
-            "j": Estimate(f"{label}: Youden's J (observed)", c.num(f"{label}: J observed", *base, "youden_j",
-                                                                     "observed_j"),
-                          c.num(f"{label}: J interval", *base, "youden_j", "interval"), f"{level} (posterior)"),
-        }
-
+    skeptic_a = {
+        "label": "Skeptic A",
+        "model": a.num("Skeptic A: model", "models"),
+        "recall": a.rate("Skeptic A: canaries flagged", pooled, "successes", "n", "raw", "interval_90"),
+        "specificity": a.rate("Skeptic A: clean runs passed", ("specificity", "combined"), "successes", "n", "raw",
+                              "interval_90"),
+        "j": Estimate("Skeptic A: Youden's J (observed)", a.num("Skeptic A: J observed", "discrimination",
+                                                                "observed_j"),
+                      a.num("Skeptic A: J interval", "discrimination", "interval"), f"{level} (posterior)"),
+    }
+    # After the shape checks of the rates above, so a malformed rate is reported as such.
+    same = [(pooled, ("reviewers", "skeptic_a", "any_flag_recall")),
+            (("specificity", "combined"), ("reviewers", "skeptic_a", "specificity", "combined"))]
+    for mine, theirs in same:
+        for key in ("successes", "n", "interval_90"):
+            if a.get(mine + (key,)) != c.get(theirs + (key,)):
+                raise ViewError(f"{c.file} and {a.file} disagree on Skeptic A ({key_text(mine + (key,))})")
+    for mine, theirs in ((("discrimination", "observed_j"), ("reviewers", "skeptic_a", "youden_j", "observed_j")),
+                         (("discrimination", "interval"), ("reviewers", "skeptic_a", "youden_j", "interval")),
+                         (("models",), ("reviewers", "skeptic_a", "models"))):
+        if a.get(mine) != c.get(theirs):
+            raise ViewError(f"{c.file} and {a.file} disagree on Skeptic A ({key_text(mine)})")
+    base = ("reviewers", "skeptic_b")
+    skeptic_b = {
+        "label": "Skeptic B",
+        "model": c.num("Skeptic B: model", *base, "models"),
+        "recall": c.rate("Skeptic B: canaries flagged", base + ("any_flag_recall",), "successes", "n", "raw",
+                         "interval_90"),
+        "specificity": c.rate("Skeptic B: clean runs passed", base + ("specificity", "combined"), "successes", "n",
+                              "raw", "interval_90"),
+        "j": Estimate("Skeptic B: Youden's J (observed)", c.num("Skeptic B: J observed", *base, "youden_j",
+                                                                "observed_j"),
+                      c.num("Skeptic B: J interval", *base, "youden_j", "interval"), f"{level} (posterior)"),
+    }
+    counts = [a.num("Runs reviewed", "reviewed"), a.num("Runs flagged", "flagged")]
     return {
+        "takeaway": rq1_takeaway(*counts, skeptic_a["recall"], skeptic_a["specificity"], skeptic_a["j"]),
         "batch": a.num("Batch", "batch"),
-        "model": a.num("Reviewer model", "models"),
-        "counts": [a.num("Runs reviewed", "reviewed"), a.num("Runs flagged", "flagged")],
-        "headline": [
-            a.rate("Canaries flagged", pooled, "successes", "n", "raw", "interval_90"),
-            a.rate("Clean runs passed", ("specificity", "combined"), "successes", "n", "raw", "interval_90"),
-            Estimate("Youden's J (observed)", a.num("Youden's J observed", "discrimination", "observed_j"),
-                     a.num("Youden's J interval", "discrimination", "interval"), f"{level} (posterior)"),
-        ],
+        "counts": counts,
+        "reviewers": [skeptic_a, skeptic_b],
         "detail": [
-            a.rate("Right bug class named", ("overall", "right_type_pooled"), "successes", "n", "raw", "interval_90"),
-            a.rate("Controls passed", ("specificity", "controls"), "successes", "n", "raw", "interval_90"),
-            a.rate("Shams passed", ("specificity", "shams"), "successes", "n", "raw", "interval_90"),
+            a.rate("Skeptic A: right bug class named", ("overall", "right_type_pooled"), "successes", "n", "raw",
+                   "interval_90"),
+            a.rate("Skeptic A: controls passed", ("specificity", "controls"), "successes", "n", "raw", "interval_90"),
+            a.rate("Skeptic A: shams passed", ("specificity", "shams"), "successes", "n", "raw", "interval_90"),
         ],
-        "comparison": [reviewer("skeptic_a", "Skeptic A"), reviewer("skeptic_b", "Skeptic B")],
         "figures": [Image("Recall per class", loader.ALLOWLIST["fig_rq1_recall"],
                           loader.read_png("fig_rq1_recall", root)),
                     Image("Specificity", loader.ALLOWLIST["fig_rq1_specificity"],
@@ -296,12 +399,33 @@ def rq1(root=None) -> dict:
     }
 
 
+def rq1_takeaway(reviewed: Num, flagged: Num, recall: Rate, specificity: Rate, j: Estimate) -> Takeaway:
+    """'Skeptic A flagged every run ...' only when flagged equals reviewed, every canary was caught, no clean run
+    passed and the J interval includes zero; otherwise the same facts as plain counts."""
+    low, high = j.interval.value
+    used = (reviewed, flagged, recall.k, recall.n, specificity.k, specificity.n, j.value, j.interval)
+    every = (reviewed.value > 0 and flagged.value == reviewed.value and recall.n.value > 0
+             and recall.k.value == recall.n.value and specificity.n.value > 0 and specificity.k.value == 0
+             and low <= 0 <= high)
+    if every:
+        text = ("Skeptic A flagged every run: it caught every canary but passed no clean run, so it cannot tell "
+                f"buggy from clean (Youden's J {j.text}; its interval, {j.interval.text}, includes zero).")
+    else:
+        text = (f"Skeptic A flagged {flagged.text} of {reviewed.text} runs: it caught {recall.text} canaries and "
+                f"passed {specificity.text} clean runs (Youden's J {j.text}, interval {j.interval.text}).")
+    return Takeaway(text, used)
+
+
 # ---- page 4: bugs and controls -----------------------------------------------------------------------------------
 
 def bugs_and_controls(root=None) -> dict:
     """The catalog (10 classes x 2 tiers, decision 3) and the decoy size-feature proof. The proof's result features
     (effect spread, effect size, top score) are not shown: the page is about script size, and no effect-size numbers
-    appear in the demo."""
+    appear in the demo.
+
+    Part 3a: the proof is shown for its largest plan only (by the file's `runs`), decoys beside the old design, plus
+    each other plan's two pass results. The plans are paired by name ('<plan>, decoys' / '<plan>, no decoys (old
+    design)') and the file's `decoys` flag; both versions must have the same runs, buggy runs and features."""
     file = loader.ALLOWLIST["bug_catalog"]
     catalog = Doc("bug_catalog", loader.bug_catalog(root), file)
     if not isinstance(catalog.data, dict) or tuple(sorted(catalog.data)) != CLASSES:
@@ -312,27 +436,77 @@ def bugs_and_controls(root=None) -> dict:
                           f"{file} -> <class>.{{name, obvious, subtle}}")
 
     proof = read("decoy_proof", root)
-    plans = []
+    pairs = decoy_pairs(proof)
+    sizes = {prefix: proof.get(("script_features", pair[True], "runs")) for prefix, pair in pairs.items()}
+    main = max(sizes, key=lambda p: sizes[p])
+    if list(sizes.values()).count(sizes[main]) != 1:
+        raise ViewError(f"{proof.file}: no single largest decoy plan to show")
+    with_, without = pairs[main][True], pairs[main][False]
+    w_base, o_base = ("script_features", with_), ("script_features", without)
+    for key in ("runs", "buggy"):
+        if proof.get(w_base + (key,)) != proof.get(o_base + (key,)):
+            raise ViewError(f"{proof.file}: the two versions of {main} differ in {key}")
+    features = list(proof.get(w_base + ("features",)))
+    if features != list(proof.get(o_base + ("features",))):
+        raise ViewError(f"{proof.file}: the two versions of {main} list different size features")
+
+    def side(base: tuple, name: str, feature: str) -> tuple:
+        key = base + ("features", feature)
+        return (proof.num(f"{feature} AUC, {name}", *key, "auc"),
+                proof.num(f"{feature} interval, {name}", *key, "interval_90_base"),
+                proof.num(f"{feature} interval holds one half, {name}", *key, "contains_half"))
+
+    rows = tuple((f,) + side(w_base, "decoys", f) + side(o_base, "old design", f) for f in features)
+    passes = [proof.num("Decoys plan passes", *w_base, "passes"), proof.num("Old design passes", *o_base, "passes")]
+    others = [{"plan": prefix,
+               "passes": [proof.num("Decoys plan passes", "script_features", pair[True], "passes"),
+                          proof.num("Old design passes", "script_features", pair[False], "passes")]}
+              for prefix, pair in pairs.items() if prefix != main]
+    decoys = {
+        "plan": main,
+        "with_label": with_.rpartition(", ")[2],
+        "without_label": without.rpartition(", ")[2],
+        "interval_name": level_name("interval_90_base"),
+        "passes": passes,
+        "size": [proof.num("Runs", *w_base, "runs"), proof.num("Buggy runs", *w_base, "buggy")],
+        "features": Table(main, ("Size feature", "AUC, decoys", "Interval, decoys", "Holds one half, decoys",
+                                 "AUC, old design", "Interval, old design", "Holds one half, old design"), rows,
+                          f"{proof.file} -> script_features[<plan>].features.<feature>.{{auc, interval_90_base, "
+                          f"contains_half}}"),
+        "others": others,
+    }
+    every_pass = passes + [p for o in others for p in o["passes"]]
+    return {"takeaway": bugs_takeaway(catalog_table, every_pass), "catalog": catalog_table, "decoys": decoys}
+
+
+def decoy_pairs(proof: Doc) -> dict[str, dict[bool, str]]:
+    """The proof's plans grouped by name: '<plan>, decoys' and '<plan>, no decoys (old design)' share '<plan>'. Each
+    group must hold exactly one plan with decoys and one without, as the file's own `decoys` flag says."""
+    pairs: dict[str, dict[bool, str]] = {}
     for plan in proof.get(("script_features",)):
-        base = ("script_features", plan)
-        features = tuple(
-            (feature, proof.num(f"{plan}: {feature} AUC", *base, "features", feature, "auc"),
-             proof.num(f"{plan}: {feature} interval", *base, "features", feature, "interval_90_base"),
-             proof.num(f"{plan}: {feature} interval holds one half", *base, "features", feature, "contains_half"))
-            for feature in proof.get(base + ("features",)))
-        plans.append({
-            "name": plan,
-            "decoys": proof.num("Decoys", *base, "decoys"),
-            "passes": proof.num("This plan passes", *base, "passes"),
-            "runs": proof.num("Runs", *base, "runs"),
-            "buggy": proof.num("Buggy runs", *base, "buggy"),
-            "features": Table(plan, ("Size feature", "AUC (buggy vs clean)", level_name("interval_90_base"),
-                                     "Interval holds one half (no cue)"), features,
-                              f"{proof.file} -> {key_text(base)}.features.<feature>.{{auc, interval_90_base, "
-                              f"contains_half}}"),
-        })
-    return {"catalog": catalog_table, "rule": proof.num("Rule", "rule"), "passes": proof.num("Proof passes", "passes"),
-            "plans": plans}
+        prefix, sep, _ = plan.rpartition(", ")
+        decoys = proof.get(("script_features", plan, "decoys"))
+        if not sep or not isinstance(decoys, bool) or decoys in pairs.setdefault(prefix, {}):
+            raise ViewError(f"{proof.file}: plan {plan!r} does not fit the '<plan>, decoys / no decoys' pattern")
+        pairs[prefix][decoys] = plan
+    if not pairs or any(len(pair) != 2 for pair in pairs.values()):
+        raise ViewError(f"{proof.file}: every plan needs a version with decoys and one without")
+    return pairs
+
+
+def bugs_takeaway(catalog: Table, passes: list[Num]) -> Takeaway:
+    """'... decoys remove the size cue that the old design left' only when every decoys plan passes and every old
+    design fails (passes come in pairs: decoys, then old design); otherwise the pass results as they are."""
+    n = len(catalog.rows)
+    count = Derived(count_word(n).capitalize(), loader.ALLOWLIST["bug_catalog"], "number of classes listed")
+    with_, without = passes[0::2], passes[1::2]
+    head = f"{count.text} bug classes, each with an obvious and a subtle version"
+    if all(p.value is True for p in with_) and all(p.value is False for p in without):
+        text = f"{head}; decoys remove the size cue that the old design left."
+    else:
+        text = (f"{head}; decoy proof: decoys plans pass: {', '.join(p.text for p in with_)}; old design passes: "
+                f"{', '.join(p.text for p in without)}.")
+    return Takeaway(text, tuple(passes), (count,))
 
 
 # ---- page 5: ceiling -----------------------------------------------------------------------------------------------
@@ -358,6 +532,10 @@ def ceiling(root=None) -> dict:
                  arm.num("gap interval", *cell, "gap_vs_strongest_feature", "interval_975_base"), arm_level,
                  arm.num("gap bar", "bars", "gap"), arm.num("T3 passed", *cell, "tests", "T3")),
     ]
+    for test in tests:  # the page writes "lower end above <bar> -> <lower end> -> passed" (Part 3a, P7)
+        if (test.interval.value[0] > test.bar.value) is not test.passed.value:
+            raise ViewError(f"{arm.file}: {key_text(test.passed.key)} does not match its interval's lower end and "
+                            f"bar, so the pass rule line would be wrong")
     jeffreys = br.get(("interval",))
     if not isinstance(jeffreys, str):
         raise ViewError(f"{br.file}: no interval description")
@@ -365,8 +543,10 @@ def ceiling(root=None) -> dict:
     def br_rate(label: str, *base) -> Rate:
         return br.rate(label, base, "hits", "of", "value", "interval_95_jeffreys", jeffreys)
 
+    outcome = arm.num("Outcome", "outcome", "outcome")
     return {
-        "outcome": arm.num("Outcome", "outcome", "outcome"),
+        "takeaway": ceiling_takeaway(outcome, tests),
+        "outcome": outcome,
         "model": arm.num("Model", *cell, "models", 0),
         "batches": arm.num("Batches", "batches"),
         "claim": arm.num("Claim", "claim"),
@@ -387,6 +567,26 @@ def ceiling(root=None) -> dict:
                               f"{br.file} -> recall.by_class.<class>.{{hits, of, value, interval_95_jeffreys}}"),
         },
     }
+
+
+def pass_rule(test: Estimate) -> str:
+    """'Pass rule: lower end of the interval above <bar> -> <lower end> -> passed', every value from the file (the view
+    has checked that the file's verdict matches its lower end and bar)."""
+    verdict = "passed" if test.passed.value else "not passed"
+    return f"Pass rule: lower end of the interval above {test.bar.text} -> {fmt(test.interval.value[0])} -> {verdict}"
+
+
+def ceiling_takeaway(outcome: Num, tests: list[Estimate]) -> Takeaway:
+    """'A much larger model can do the task: all three locked tests passed' only when the file's outcome is SOLVABLE
+    and every test's stored result is true; otherwise the outcome and each test's result as they are."""
+    passed = tuple(t.passed for t in tests)
+    if outcome.value == "SOLVABLE" and all(p.value is True for p in passed):
+        count = Derived(count_word(len(tests)), outcome.file, "number of locked tests: "
+                        + ", ".join(key_text(p.key) for p in passed), passed)
+        return Takeaway(f"A much larger model can do the task: all {count.text} locked tests passed.", (outcome,),
+                        (count,))
+    results = ", ".join(f"{t.label.split(':')[0]} {'passed' if t.passed.value else 'not passed'}" for t in tests)
+    return Takeaway(f"The ceiling check's outcome is {outcome.text}: {results}.", (outcome,) + passed)
 
 
 # ---- page 6: tripwires -----------------------------------------------------------------------------------------------
@@ -415,13 +615,16 @@ def tripwires(root=None) -> dict:
         (bug, t.rate(bug, ("per_class", bug, "headline_fired"), "successes", "n", "raw", "beta_90"),
          t.num(f"{bug} left out by rule L1", "per_class", bug, "rule_canaries_outside_headline"))
         for bug in CLASSES)
+    outcome = t.num("Locked test", "bars", "outcome")
+    gates = [gate("Chain canaries fired", "recall_fired_chain"), gate("Clean runs passed", "specificity")]
     return {
-        "outcome": t.num("Locked test", "bars", "outcome"),
+        "takeaway": tripwires_takeaway(outcome, *gates),
+        "outcome": outcome,
         "batch": t.num("Batch", "batch"),
         "label": t.num("Label", "label"),
         "counts": [t.num("Runs", "runs"), t.num("Canaries", "canaries"), t.num("Clean runs", "clean")],
         "chain_classes": t.num("Chain classes", "bars", "chain_classes"),
-        "gates": [gate("Chain canaries fired", "recall_fired_chain"), gate("Clean runs passed", "specificity")],
+        "gates": gates,
         "split": [t.rate("Controls passed", ("headline", "control_specificity"), "successes", "n", "raw", "beta_90"),
                   t.rate("Shams passed", ("headline", "sham_specificity"), "successes", "n", "raw", "beta_90")],
         "b09": t.num("B09", "b09"),
@@ -451,6 +654,25 @@ def tripwires(root=None) -> dict:
                                  "n", "raw", "beta_90")],
         },
     }
+
+
+def tripwires_takeaway(outcome: Num, recall: Gate, specificity: Gate) -> Takeaway:
+    """'The locked test passed: every chain canary fired, and <n - k> of <n> clean runs raised a false alarm' only
+    when the stored outcome is PASSED and the chain recall is k == n; the false alarms are the specificity's n minus
+    its successes (the file counts a fired or unverifiable clean run as not passed). Otherwise the counts as they are."""
+    rec, spec = recall.rate, specificity.rate
+    used = (outcome, rec.k, rec.n, spec.k, spec.n)
+    if outcome.value == "PASSED" and rec.n.value > 0 and rec.k.value == rec.n.value:
+        alarms = spec.n.value - spec.k.value
+        if alarms == 0:
+            return Takeaway("The locked test passed: every chain canary fired, and no clean run raised a false "
+                            "alarm.", used)
+        count = Derived(str(alarms), spec.n.file, f"{key_text(spec.n.key)} - {key_text(spec.k.key)}",
+                        (spec.n, spec.k))
+        return Takeaway(f"The locked test passed: every chain canary fired, and {count.text} of {spec.n.text} clean "
+                        "runs raised a false alarm.", used, (count,))
+    return Takeaway(f"The locked test outcome is {outcome.text}: chain canaries fired {rec.text}; clean runs passed "
+                    f"{spec.text}.", used)
 
 
 PAGES = {"rq1": rq1, "bugs_and_controls": bugs_and_controls, "ceiling": ceiling, "tripwires": tripwires}

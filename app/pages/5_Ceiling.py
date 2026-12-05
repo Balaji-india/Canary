@@ -1,5 +1,6 @@
 """Page 5 of the demo frontend: the ceiling check, arm L (a large cloud model as reviewer), its locked outcome with
 tests T1-T3, and the per-class breakdown labelled exploratory. Every value comes from app.views with its source.
+Part 3a: a takeaway line, each test's pass rule written out, the exploratory box worded once, a Sources table.
 Design: docs/plans/demo_frontend.md section 6.
 """
 import streamlit as st
@@ -12,6 +13,7 @@ guard.require_safe(st)
 
 st.title("Ceiling: can any reviewer do this task?")
 view = charts.load(st, views.ceiling)
+charts.takeaway(st, view["takeaway"])
 
 st.markdown(
     "Before blaming the small local reviewers, the ceiling check asked whether a much larger model can tell buggy "
@@ -20,8 +22,7 @@ st.markdown(
     "the strongest trivial feature (script size or a result number), so it is not reading a trivial cue. Each test "
     "uses the lower end of its interval.")
 charts.row(st, [view["outcome"]])
-charts.note(st, view["model"])
-charts.note(st, view["batches"])
+charts.notes_line(st, [view["model"], view["batches"]])
 charts.note(st, view["claim"])
 
 st.subheader("The locked tests")
@@ -32,13 +33,15 @@ charts.row(st, [view["bases"], view["sensitivity_agrees"]])
 
 st.subheader("Breakdown (exploratory)")
 e = view["exploratory"]
-st.info(f"Exploratory: not part of the locked test. {e['status'].text}")
-st.caption(charts.source_caption(e["status"]))
+st.info(charts.exploratory_banner(e["status"]))
+charts.files_caption(st, [e["status"]])
 charts.note(st, e["interval"])
 charts.row(st, e["overall"])
 charts.row(st, e["tiers"])
 rates = charts.table_rates(e["by_class"])
 charts.figure(st, charts.interval_chart(charts.rate_rows(rates), xlabel="share of canaries flagged",
                                         title="Canaries flagged per class (exploratory)"),
-              "dots: the file's rates; bars: its intervals  \n" + f"source: {e['by_class'].source}")
+              "dots: the file's rates; bars: its intervals; " + charts.short_files([e["by_class"]]))
 charts.table(st, e["by_class"])
+
+charts.sources(st, view)
