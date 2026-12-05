@@ -219,9 +219,18 @@ class Doc:
 
     def rate(self, label: str, base: tuple, k: str, n: str, point: str, interval: str,
              interval_name: str | None = None) -> Rate:
-        return Rate(label, self.num(f"{label} (k)", *base, k), self.num(f"{label} (n)", *base, n),
+        """A rate, refused unless the file holds whole counts and a two-number interval (review fix, Part 2): a
+        rate is never shown without its interval."""
+        rate = Rate(label, self.num(f"{label} (k)", *base, k), self.num(f"{label} (n)", *base, n),
                     self.num(f"{label} (point)", *base, point), self.num(f"{label} (interval)", *base, interval),
                     interval_name or level_name(interval))
+        counts = (rate.k.value, rate.n.value)
+        ends = rate.interval.value
+        if (not all(isinstance(v, int) and not isinstance(v, bool) for v in counts)
+                or not isinstance(ends, list) or len(ends) != 2
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in ends)):
+            raise ViewError(f"{self.file}: {key_text(base)} is not a k of n with a two-number interval")
+        return rate
 
 
 def read(name: str, root=None) -> Doc:
@@ -245,6 +254,8 @@ def rq1(root=None) -> dict:
     """Skeptic A on rq1-full (aggregates only: the loader has removed `records`), Skeptic B beside it, the figures."""
     a = read("rq1_skeptic_a", root)
     c = read("rq1_comparison", root)
+    if c.get(("batch",)) != a.get(("batch",)):  # the page says "same batch" (review fix, Part 2)
+        raise ViewError(f"{c.file} and {a.file} name different batches")
     pooled = ("overall", "any_flag_pooled")
     level = level_name("interval_90")  # the rates' key; trust.discrimination uses the same percentiles for J
 

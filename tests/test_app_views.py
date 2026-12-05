@@ -194,6 +194,24 @@ def test_the_b06_subtle_label_is_refused_when_the_headline_note_does_not_say_so(
         views.tripwires(copy)
 
 
+@pytest.mark.parametrize("change", [
+    lambda d: d["specificity"]["combined"].update(interval_90=None),
+    lambda d: d["specificity"]["combined"].update(interval_90=[0.1]),
+    lambda d: d["specificity"]["combined"].update(n=12.0),
+    lambda d: d["specificity"]["combined"].update(successes=True),
+])
+def test_a_rate_without_whole_counts_or_a_two_number_interval_is_refused(root, tmp_path, change):
+    """Review fix: a rate is never shown without its interval, nor with counts that are not whole numbers."""
+    with pytest.raises(views.ViewError, match="k of n with a two-number interval"):
+        views.rq1(edited_root(root, tmp_path, "rq1_skeptic_a", change))
+
+
+def test_skeptic_b_from_another_batch_is_refused(root, tmp_path):
+    """Review fix: page 3 says Skeptic B is on the same batch, so the two files must name the same batch."""
+    with pytest.raises(views.ViewError, match="different batches"):
+        views.rq1(edited_root(root, tmp_path, "rq1_comparison", lambda d: d.update(batch="task-dev-2")))
+
+
 def test_a_missing_key_names_its_file_and_key(root, tmp_path):
     copy = edited_root(root, tmp_path, "rq1_skeptic_a", lambda d: d["specificity"].pop("combined"))
     with pytest.raises(views.ViewError, match=r"rq1_skeptic_a\.json: no key specificity\.combined"):

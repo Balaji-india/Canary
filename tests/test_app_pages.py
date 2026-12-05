@@ -18,7 +18,7 @@ import pytest
 
 from app import loader, views
 from tests import app_fixtures as fx
-from tests.test_app_views import hand_typed_numbers
+from tests.test_app_views import hand_typed_numbers, strings_of
 
 REPO = Path(loader.__file__).resolve().parents[1]
 APP_DIR = REPO / "app"
@@ -78,6 +78,13 @@ def test_charts_are_never_saved_and_pyplot_is_never_imported():
         assert "matplotlib.pyplot" not in modules, path.name
         if path.name != "charts.py":
             assert not {m for m in modules if m.startswith("matplotlib")}, path.name
+
+
+def test_charts_hold_no_hand_typed_numbers_in_text():
+    """Review fix: the drawing module's strings carry no digits except colour codes (its floats are sizes)."""
+    strings = [s for s in strings_of(APP_DIR / "charts.py")
+               if not (s.startswith("#") and len(s) == 7)]
+    assert [s for s in strings if any(ch.isdigit() for ch in s)] == []
 
 
 def test_charts_choose_the_agg_backend_before_importing_figures():
