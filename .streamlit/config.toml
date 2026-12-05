@@ -1,0 +1,18 @@
+# Demo frontend (docs/plans/demo_frontend.md): offline, no telemetry, loopback only. app/guard.py refuses to render
+# if these are not in effect (an environment variable or flag would override this file).
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true
+address = "127.0.0.1"
+port = 8501
+showEmailPrompt = false
+fileWatcherType = "none"
+runOnSave = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
