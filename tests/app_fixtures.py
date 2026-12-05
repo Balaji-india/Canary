@@ -10,6 +10,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import yaml
+
 from app import loader
 from canary import ledger
 
@@ -66,6 +68,118 @@ def write_ledger(root: Path, entries: int = 30, anchor_at: int | None = 30) -> P
 def build_root(root: Path, entries: int = 30, anchor_at: int | None = 30) -> Path:
     write_documents(root)
     write_ledger(root, entries, anchor_at)
+    return root
+
+
+# ---- Part 2: result files with the real files' shapes and made-up values (pages 3-6) -------------------------------
+# Every value differs from the real file's, so a page that typed a real number by hand would fail test H9. Hidden
+# per-run keys and the result features page 4 must not show carry markers that must never reach a page.
+
+CLASSES = [f"B{i:02d}" for i in range(1, 11)]
+NOT_SHOWN = "NOT-SHOWN-MARKER"
+
+
+def _post(k: int, n: int, i: int, *, interval: str = "interval_90", point: str = "raw", k_key: str = "successes",
+          n_key: str = "n") -> dict:
+    """A rate entry in one of the real files' layouts; the interval is made up and differs per i."""
+    return {k_key: k, n_key: n, point: k / n if n else None, "mean": (k + 1) / (n + 2),
+            interval: [round(0.011 * i + 0.003, 6), round(0.6 + 0.013 * i, 6)]}
+
+
+def page_documents() -> dict[str, object]:
+    """name -> parsed content of the files pages 3-6 read (the PNGs and the catalog are bytes and YAML)."""
+    rq1_a = {
+        "batch": "rq1-full", "models": {"fake-model:1b": "d" * 64}, "reviewed": 37, "flagged": 31,
+        "overall": {"any_flag_pooled": _post(23, 25, 1), "right_type_pooled": _post(4, 25, 2)},
+        "specificity": {"controls": _post(5, 6, 3), "shams": _post(3, 6, 4), "combined": _post(8, 12, 5)},
+        "discrimination": {"observed_j": 0.123, "youden_j": 0.111, "interval": [-0.052, 0.317]},
+        "records": [{"run_id": f"{BLIND}-run-1", "run_type": "canary"}],
+    }
+
+    def reviewer(model: str, k: int, sp: int, j: float, i: int) -> dict:
+        return {"models": {model: "e" * 64}, "any_flag_recall": _post(k, 25, i),
+                "specificity": {"combined": _post(sp, 12, i + 1)},
+                "youden_j": {"observed_j": j, "youden_j": j - 0.01, "interval": [j - 0.2, j + 0.2]}}
+
+    rq1_cmp = {"batch": "rq1-full", "reviewers": {"skeptic_a": reviewer("fake-model:1b", 23, 8, 0.123, 6),
+                                                  "skeptic_b": reviewer("other-model:2b", 19, 7, 0.271, 8)}}
+    cell = {"runs": 44, "buggy": 26, "clean": 18, "bases": 13, "flagged_buggy": 17, "flagged_clean": 2,
+            "youden_j": {"value": 0.517, "interval_975_base": [0.211, 0.733]},
+            "auc_verdict": {"value": 0.758, "interval_975_base": [0.605, 0.866]},
+            "gap_vs_strongest_feature": {"value": 0.244, "interval_975_base": [0.031, 0.402],
+                                         "strongest_observed": "helper_chars"},
+            "tests": {"T1": True, "T2": False, "T3": True, "void": False, "passes": False},
+            "models": ["fake/cloud-model"]}
+    arm = {"arm": "L", "batches": ["fake-dev", "fake-ext"], "level": 0.95, "bars": {"J": 0.05, "AUC": 0.65, "gap": 0.01},
+           "cells": {"skeptic_d": cell}, "outcome": {"outcome": "INCONCLUSIVE", "cells": [], "subcase": None},
+           "sensitivity_focus_level": {"agrees": False}, "claim": "a made-up claim for the tests"}
+    j = "interval_95_jeffreys"
+    breakdown = {
+        "status": "exploratory: made-up status", "interval": "made-up interval description",
+        "recall": {"overall": _post(17, 26, 9, interval=j, point="value", k_key="hits", n_key="of"),
+                   "by_tier": {"obvious": _post(9, 13, 10, interval=j, point="value", k_key="hits", n_key="of"),
+                               "subtle": _post(8, 13, 11, interval=j, point="value", k_key="hits", n_key="of")},
+                   "by_class": {b: _post(i % 3, 3 + i % 2, 12 + i, interval=j, point="value", k_key="hits",
+                                         n_key="of") for i, b in enumerate(CLASSES)}},
+        "specificity": {"overall": _post(16, 18, 30, interval=j, point="value", k_key="hits", n_key="of")},
+    }
+
+    def tw(k: int, n: int, i: int) -> dict:
+        return _post(k, n, i, interval="beta_90")
+
+    tripwire = {
+        "batch": "tripwire-test-1", "label": "made-up label", "held_out_shapes": "made-up held-out note",
+        "b09": "made-up B09 note", "runs": 91, "canaries": 51, "clean": 40,
+        "rule_b06_obvious": {"note": "made-up rule note"},
+        "headline": {"control_specificity": tw(19, 20, 31), "sham_specificity": tw(18, 20, 32)},
+        "per_class": {b: {"headline_fired": tw(4 + i % 2, 5, 33 + i), "rule_canaries_outside_headline": i % 2}
+                      for i, b in enumerate(CLASSES)},
+        "bars": {"chain_classes": "made-up chain classes", "outcome": "FAILED",
+                 "recall_fired_chain": {**tw(40, 43, 44), "bar": 0.85, "meets_bar": False,
+                                        "missed_runs": [f"{BLIND}-run-2"]},
+                 "specificity": {**tw(37, 40, 45), "bar": 0.91, "meets_bar": True,
+                                 "false_alarm_runs": [f"{BLIND}-run-3"]}},
+        "misses": [{"run_id": f"{BLIND}-run-4"}], "false_alarms": [{"run_id": f"{BLIND}-run-5"}],
+        "no_op_canaries": [f"{BLIND}-run-6"], "unverifiable_canaries": [f"{BLIND}-run-7"],
+    }
+
+    def feature(auc: float, i: int, contains: bool) -> dict:
+        return {"auc": auc, "interval_90_base": [round(auc - 0.07 - 0.001 * i, 6), round(auc + 0.05 + 0.001 * i, 6)],
+                "contains_half": contains}
+
+    proof = {
+        "rule": "made-up rule text", "passes": False,
+        "script_features": {
+            "fake plan A, decoys": {"decoys": True, "passes": True, "runs": 22, "buggy": 11,
+                                    "features": {"line_count": feature(0.512, 1, True),
+                                                 "helper_chars": feature(0.477, 2, True)}},
+            "fake plan A, no decoys (old design)": {"decoys": False, "passes": False, "runs": 22, "buggy": 11,
+                                                    "features": {"line_count": feature(0.523, 3, True),
+                                                                 "helper_chars": feature(0.181, 4, False)}},
+        },
+        "result_features": {"batches": [NOT_SHOWN], "features": {"effect_size": {"auc": 0.987654, "note": NOT_SHOWN}}},
+    }
+    return {"rq1_skeptic_a": rq1_a, "rq1_comparison": rq1_cmp, "ceiling_arm_l": arm,
+            "ceiling_arm_l_breakdown": breakdown, "tripwire_test": tripwire, "decoy_proof": proof}
+
+
+def page_catalog() -> dict:
+    return {b: {"name": f"made_up_name_{i}", "obvious": f"made-up obvious bug {i}", "subtle": f"made-up subtle bug {i}"}
+            for i, b in enumerate(CLASSES)}
+
+
+PNG_RECALL = PNG_STUB + b"recall"
+PNG_SPECIFICITY = PNG_STUB + b"specificity"
+
+
+def build_page_root(root: Path) -> Path:
+    """The Part 1 fake repository with the files of pages 3-6 replaced by realistic made-up content."""
+    build_root(root)
+    for name, content in page_documents().items():
+        doc_path(root, name).write_text(json.dumps(content), encoding="utf-8")
+    doc_path(root, "bug_catalog").write_text(yaml.safe_dump(page_catalog()), encoding="utf-8")
+    doc_path(root, "fig_rq1_recall").write_bytes(PNG_RECALL)
+    doc_path(root, "fig_rq1_specificity").write_bytes(PNG_SPECIFICITY)
     return root
 
 
