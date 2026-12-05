@@ -11,12 +11,7 @@ TITLE = "Canary: a lab that measures its own reviewer"
 
 st.set_page_config(page_title="Canary", layout="wide")
 
-refused = guard.problems({name: st.get_option(name) for name in guard.OPTION_NAMES})
-if refused:
-    st.error("Not shown: the safety settings are not in effect. Start the app from the repo folder with "
-             "`.venv\\Scripts\\python.exe -B -m streamlit run app\\Home.py`.\n\n"
-             + "\n".join(f"- {p}" for p in refused))
-    st.stop()
+guard.require_safe(st)
 
 st.title(TITLE)
 st.markdown(

@@ -52,6 +52,15 @@ LEDGER_DB = "data/canary.db"
 DISPLAY_SEQS = range(1, 13)
 
 KINDS = {".json": "json", ".png": "png", ".yaml": "text", ".md": "text"}
+# Keys removed by read_json before any page sees the data (review fix, Part 1): per-run lists (run IDs with run types
+# of analysed batches; the design never shows them) and drift's provisional measured part (decision 4). A page cannot
+# show what it never receives.
+HIDDEN_KEYS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "rq1_skeptic_a": (("records",),),
+    "tripwire_test": (("misses",), ("false_alarms",), ("no_op_canaries",), ("unverifiable_canaries",),
+                      ("bars", "specificity", "false_alarm_runs"), ("bars", "recall_fired_chain", "missed_runs")),
+    "drift_power": (("measured",),),
+}
 # Paths under these prefixes may never be allowlisted (blind or not needed). eval/results/rq4/ holds future files of
 # the blind RQ4 batches; only the B1 simulation (power.json) is allowed there.
 FORBIDDEN_PREFIXES = ("data/", "eval/results/rq4/", "eval/figures/rq4", ".env", ".venv/", ".git/")
@@ -79,19 +88,30 @@ def validate_allowlist(allowlist: dict[str, str], ledger_db: str = LEDGER_DB) ->
 
 
 validate_allowlist(ALLOWLIST)
+if not set(HIDDEN_KEYS) <= set(ALLOWLIST):
+    raise LoaderError(f"HIDDEN_KEYS names outside the allowlist: {sorted(set(HIDDEN_KEYS) - set(ALLOWLIST))}")
+
+
+def _base(root: Path | None) -> Path:
+    """The repository root, or a test's fake one outside it. A folder inside or above the repository is refused, so
+    no caller can shift the allowlist onto data/, another subfolder or a parent folder."""
+    base = (root or ROOT).resolve()
+    if base != ROOT and (ROOT in base.parents or base in ROOT.parents):
+        raise LoaderError(f"{base}: a root inside or above the repository must be the repository root itself")
+    return base
 
 
 def _exact(rel: str, root: Path | None) -> Path:
     """The file at `rel` under `root`, refused if resolving it lands anywhere else (a link or junction)."""
-    base = (root or ROOT).resolve()
+    base = _base(root)
     path = base.joinpath(*PurePosixPath(rel).parts)
     if path.resolve() != path:
         raise LoaderError(f"{rel}: resolves outside its exact allowlisted path")
     return path
 
 
-def path_for(name: str, root: Path | None = None) -> Path:
-    """The exact path of an allowlisted name. Any other name is refused."""
+def _path_for(name: str, root: Path | None = None) -> Path:
+    """The exact path of an allowlisted name. Any other name is refused. Private: pages get contents, never paths."""
     if name not in ALLOWLIST:
         raise LoaderError(f"{name!r} is not in the allowlist")
     return _exact(ALLOWLIST[name], root)
@@ -103,11 +123,19 @@ def _read(name: str, kind: str, root: Path | None) -> bytes:
         raise LoaderError(f"{name!r} is not in the allowlist")
     if KINDS[PurePosixPath(rel).suffix] != kind:
         raise LoaderError(f"{name!r} is a {KINDS[PurePosixPath(rel).suffix]} file, not {kind}")
-    return path_for(name, root).read_bytes()
+    return _path_for(name, root).read_bytes()
 
 
 def read_json(name: str, root: Path | None = None):
-    return json.loads(_read(name, "json", root).decode("utf-8"))
+    """The parsed file, without its HIDDEN_KEYS."""
+    data = json.loads(_read(name, "json", root).decode("utf-8"))
+    for path in HIDDEN_KEYS.get(name, ()):
+        holder = data
+        for key in path[:-1]:
+            holder = holder.get(key) if isinstance(holder, dict) else None
+        if isinstance(holder, dict):
+            holder.pop(path[-1], None)
+    return data
 
 
 def read_text(name: str, root: Path | None = None) -> str:
@@ -197,10 +225,13 @@ def ledger_verify_ro(root: Path | None = None) -> VerifyResult:
     hashes = {row[0]: row[6] for row in rows}
     newest = rows[-1][0] if rows else 0
     anchor_entry, anchor_match = None, False
-    if path_for("ledger_anchor", root).exists():
-        anchor = read_json("ledger_anchor", root)
-        anchor_entry = anchor["entries"]
-        found = _anchor_problems(anchor, hashes, newest)
+    if _path_for("ledger_anchor", root).exists():
+        try:
+            anchor = read_json("ledger_anchor", root)
+            anchor_entry = int(anchor["entries"])
+            found = _anchor_problems(anchor, hashes, newest)
+        except (ValueError, KeyError, TypeError) as exc:  # unreadable anchor: fail closed, never crash the page
+            anchor_entry, found = None, [f"anchor: ledger_anchor.json is unreadable ({type(exc).__name__})"]
         problems += found
         anchor_match = not found
     ok = not problems and anchor_match

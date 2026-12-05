@@ -29,3 +29,15 @@ def problems(options: dict) -> list[str]:
         elif not ok(options[name]):
             found.append(f"{name} is {options[name]!r}; must be {wanted}")
     return found
+
+
+def require_safe(st) -> None:
+    """Called first by every page (Streamlit opens any page by its own URL, so Home alone is not enough): passes the
+    effective options to `problems` and stops the page with an error if any is unsafe. `st` is passed in, so this
+    module imports nothing."""
+    refused = problems({name: st.get_option(name) for name in OPTION_NAMES})
+    if refused:
+        st.error("Not shown: the safety settings are not in effect. Start the app from the repo folder with "
+                 "`.venv\\Scripts\\python.exe -B -m streamlit run app\\Home.py`.\n\n"
+                 + "\n".join(f"- {p}" for p in refused))
+        st.stop()

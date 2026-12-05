@@ -114,7 +114,7 @@ def test_a_bad_allowlist_entry_is_refused(rel):
 @pytest.mark.parametrize("name", ["data/sealed.db", "sealed", "ledger", "../ledger_anchor.json", "LEDGER_ANCHOR",
                                   "ledger_anchor.json", "", "rq4_review_order"])
 def test_a_name_outside_the_allowlist_is_refused_before_any_file_is_touched(name, template, opened):
-    for call in (loader.path_for, loader.read_json, loader.read_text, loader.read_png):
+    for call in (loader._path_for, loader.read_json, loader.read_text, loader.read_png):
         with pytest.raises(loader.LoaderError):
             call(name, template)
     assert opened == []
@@ -128,6 +128,36 @@ def test_a_file_is_read_only_as_its_own_kind(template):
     assert loader.read_json("rq1_skeptic_a", template) == {"fixture": "rq1_skeptic_a"}
     assert loader.read_png("fig_rq1_recall", template) == fx.PNG_STUB
     assert loader.bug_catalog(template)["B01"]["name"] == "preprocessing_leakage"
+
+
+def test_hidden_keys_never_reach_a_page(root):
+    """Per-run lists (run IDs) and drift's provisional numbers are removed inside the loader (review fix)."""
+    fx.doc_path(root, "rq1_skeptic_a").write_text(json.dumps({"reviewed": 2, "records": [{"run_id": "r1"}]}),
+                                                  encoding="utf-8")
+    fx.doc_path(root, "tripwire_test").write_text(json.dumps({
+        "misses": [1], "false_alarms": [1], "no_op_canaries": [1], "unverifiable_canaries": [1], "runs": 3,
+        "bars": {"outcome": "PASSED", "specificity": {"successes": 1, "false_alarm_runs": ["r2"]},
+                 "recall_fired_chain": {"n": 1, "missed_runs": []}}}), encoding="utf-8")
+    fx.doc_path(root, "drift_power").write_text(json.dumps({"status": "s", "reproduction": {"same": True},
+                                                            "measured": {"x": 1}}), encoding="utf-8")
+    assert loader.read_json("rq1_skeptic_a", root) == {"reviewed": 2}
+    assert loader.read_json("tripwire_test", root) == {"runs": 3, "bars": {"outcome": "PASSED",
+                                                       "specificity": {"successes": 1}, "recall_fired_chain": {"n": 1}}}
+    assert loader.read_json("drift_power", root) == {"status": "s", "reproduction": {"same": True}}
+    assert set(loader.HIDDEN_KEYS) <= set(loader.ALLOWLIST)
+
+
+@pytest.mark.parametrize("inside", ["data", "eval", "eval/results", ".", ".."])
+def test_a_root_inside_or_above_the_repository_is_refused(inside, opened):
+    base = (REPO / inside).resolve()
+    if base == REPO:
+        assert loader._base(REPO) == REPO
+        return
+    for call in (loader.read_json, loader.read_text):
+        with pytest.raises(loader.LoaderError):
+            call("decisive_share" if call is loader.read_json else "bug_catalog", base)
+    assert not loader.ledger_verify_ro(base).ok
+    assert opened == []
 
 
 def test_a_link_out_of_the_allowlisted_path_is_refused(root, tmp_path):
@@ -276,6 +306,41 @@ def test_the_one_database_connect_in_app_code_is_read_only():
     assert calls == [("loader.py", "sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)")]
 
 
+def page_files() -> list[Path]:
+    return [APP_DIR / "Home.py"] + sorted((APP_DIR / "pages").glob("*.py"))
+
+
+def test_every_page_runs_the_guard_before_showing_anything():
+    """Streamlit serves each page by its own URL, so every page checks the options itself (review fix)."""
+    for path in page_files():
+        calls = [ast.unparse(n.value.func) for n in ast.parse(path.read_text(encoding="utf-8")).body
+                 if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)]
+        st_calls = [c for c in calls if c.startswith(("st.", "guard."))]
+        assert st_calls[:2] == ["st.set_page_config", "guard.require_safe"], path.name
+
+
+def test_only_the_loader_touches_files_or_databases():
+    """Pages and the guard get contents from the loader only: no open, no paths, no sqlite, no loader internals."""
+    for path in app_files():
+        if path.name == "loader.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        called = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        assert not {c for c in called if c in {"open", "Path", "io.open"}}, path.name
+        assert not attrs & {"read_text", "read_bytes", "write_text", "write_bytes", "connect", "unlink", "mkdir"}
+        assert not [a for a in attrs if a.startswith("_") and not a.startswith("__")], path.name
+        assert "sqlite3" not in {m.split(".")[0] for m in imports_of(path)}, path.name
+
+
+def test_the_config_file_gives_exactly_the_options_the_guard_requires():
+    import tomllib
+    cfg = tomllib.loads((REPO / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    options = {f"{section}.{key}": value for section, table in cfg.items() for key, value in table.items()}
+    assert guard.problems(options) == []
+    assert options["server.fileWatcherType"] == "none" and options["server.runOnSave"] is False
+
+
 IMPORT_PROBE = r"""
 import builtins, io, socket, sqlite3, json
 seen = []
@@ -325,6 +390,7 @@ def test_read_only_verify_finds_the_same_problems_as_ledger_verify(case, root):
     mine = loader.ledger_verify_ro(root)
     theirs = Ledger(db, anchor_path=fx.anchor_file(root)).verify()
     assert mine.problems == theirs
+    assert fx.BLIND not in str(mine)  # problems name entry numbers, never contents
     assert mine.ok is (case == "honest")
     if case == "honest":
         assert (mine.entries, mine.anchor_entry, mine.anchor_match) == (30, 30, True)
@@ -337,6 +403,13 @@ def test_an_anchor_older_than_the_head_still_matches(tmp_path):
     root = fx.build_root(tmp_path / "repo", entries=30, anchor_at=18)
     result = loader.ledger_verify_ro(root)
     assert (result.ok, result.entries, result.anchor_entry, result.anchor_match) == (True, 30, 18, True)
+
+
+@pytest.mark.parametrize("text", ["not json", "{}", '{"entries": "x", "head_hash": "y"}', "[]"])
+def test_an_unreadable_anchor_fails_closed_without_crashing(root, text):
+    fx.anchor_file(root).write_text(text, encoding="utf-8")
+    result = loader.ledger_verify_ro(root)
+    assert not result.ok and not result.anchor_match and result.problems[-1].startswith("anchor: ")
 
 
 def test_no_anchor_file_is_not_ok(tmp_path):
