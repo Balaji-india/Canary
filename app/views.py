@@ -317,6 +317,20 @@ class Doc:
         return rate
 
 
+def is_real(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def require_numbers(*nums: Num) -> None:
+    """Review fix (Part 3a): a value that a takeaway, a pass rule or a chart compares or draws must be a number, and an
+    interval two numbers; otherwise the page says why (ViewError) instead of crashing or drawing nonsense."""
+    for num in nums:
+        value = num.value
+        ok = (len(value) == 2 and all(is_real(v) for v in value)) if isinstance(value, list) else is_real(value)
+        if not ok:
+            raise ViewError(f"{num.file}: {key_text(num.key)} is not a number or a two-number interval")
+
+
 def read(name: str, root=None) -> Doc:
     return Doc(name, loader.read_json(name, root))
 
@@ -381,6 +395,7 @@ def rq1(root=None) -> dict:
                       c.num("Skeptic B: J interval", *base, "youden_j", "interval"), f"{level} (posterior)"),
     }
     counts = [a.num("Runs reviewed", "reviewed"), a.num("Runs flagged", "flagged")]
+    require_numbers(*counts, *(p for r in (skeptic_a, skeptic_b) for p in (r["j"].value, r["j"].interval)))
     return {
         "takeaway": rq1_takeaway(*counts, skeptic_a["recall"], skeptic_a["specificity"], skeptic_a["j"]),
         "batch": a.num("Batch", "batch"),
@@ -457,6 +472,7 @@ def bugs_and_controls(root=None) -> dict:
                 proof.num(f"{feature} interval holds one half, {name}", *key, "contains_half"))
 
     rows = tuple((f,) + side(w_base, "decoys", f) + side(o_base, "old design", f) for f in features)
+    require_numbers(*(row[i] for row in rows for i in (1, 2, 4, 5)))  # the chart draws these
     passes = [proof.num("Decoys plan passes", *w_base, "passes"), proof.num("Old design passes", *o_base, "passes")]
     others = [{"plan": prefix,
                "passes": [proof.num("Decoys plan passes", "script_features", pair[True], "passes"),
@@ -533,7 +549,8 @@ def ceiling(root=None) -> dict:
                  arm.num("gap bar", "bars", "gap"), arm.num("T3 passed", *cell, "tests", "T3")),
     ]
     for test in tests:  # the page writes "lower end above <bar> -> <lower end> -> passed" (Part 3a, P7)
-        if (test.interval.value[0] > test.bar.value) is not test.passed.value:
+        require_numbers(test.value, test.interval, test.bar)
+        if(test.interval.value[0] > test.bar.value) is not test.passed.value:
             raise ViewError(f"{arm.file}: {key_text(test.passed.key)} does not match its interval's lower end and "
                             f"bar, so the pass rule line would be wrong")
     jeffreys = br.get(("interval",))

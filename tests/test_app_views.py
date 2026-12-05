@@ -295,6 +295,21 @@ def test_a_ceiling_verdict_that_does_not_match_its_interval_and_bar_is_refused(r
         views.ceiling(copy)
 
 
+@pytest.mark.parametrize("name, change, build", [
+    ("ceiling_arm_l", lambda d: d["bars"].update(J="high"), views.ceiling),
+    ("ceiling_arm_l", lambda d: d["cells"]["skeptic_d"]["youden_j"].update(interval_975_base=[0.2, "x"]), views.ceiling),
+    ("rq1_skeptic_a", lambda d: d.update(reviewed="all"), views.rq1),
+    ("rq1_comparison", lambda d: d["reviewers"]["skeptic_b"]["youden_j"].update(interval=[0.1]), views.rq1),
+    ("decoy_proof", lambda d: d["script_features"]["fake plan A, decoys"]["features"]["line_count"].update(auc=None),
+     views.bugs_and_controls),
+])
+def test_a_value_a_takeaway_rule_or_chart_needs_as_a_number_is_refused_when_it_is_not(root, tmp_path, name, change,
+                                                                                    build):
+    """Review fix (Part 3a): the page shows 'Not shown: ...' instead of crashing on a comparison or a chart."""
+    with pytest.raises(views.ViewError, match="not a number or a two-number interval"):
+        build(edited_root(root, tmp_path, name, change))
+
+
 def test_the_pass_rule_lines_take_every_value_from_the_file(all_views):
     tests = all_views["ceiling"]["tests"]
     assert [views.pass_rule(t) for t in tests] == [

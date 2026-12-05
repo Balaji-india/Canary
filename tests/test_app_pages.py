@@ -102,6 +102,42 @@ def test_pages_draw_charts_images_and_tables_only_through_charts():
         assert not called & {"st.pyplot", "st.image", "st.table", "st.metric", "st.caption"}, page
 
 
+class RecordingSt:
+    """A stand-in for Streamlit that records which blocks a chart helper asks for."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        def record(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+        return record
+
+    def columns(self, n):
+        import contextlib
+        return [contextlib.nullcontext() for _ in range(n)]
+
+
+def test_a_text_value_is_never_a_metric_beside_other_values_and_a_metric_carries_its_full_source():
+    """Review fix (Part 3a, P8): a long text value (a model name) in a third of the page would be cut off as a metric,
+    so beside other values it is written as a line; alone in a row it may be a metric. Numbers stay metrics with the
+    full 'file -> key' as help and the short file name below."""
+    from app import charts
+    model = views.Num("Model", "openai/gpt-oss-120b", "eval/results/ceiling/arm_L.json", ("cells", "skeptic_d",
+                                                                                         "models", 0))
+    runs = views.Num("Runs", 120, "eval/results/ceiling/arm_L.json", ("cells", "skeptic_d", "runs"))
+    st = RecordingSt()
+    charts.row(st, [model, runs])
+    kinds = [c[0] for c in st.calls]
+    assert kinds == ["markdown", "caption", "metric", "caption"]
+    assert plain(st.calls[0][1][0]) == "**Model:** openai/gpt-oss-120b"
+    assert st.calls[2][1] == ("Runs", "120") and st.calls[2][2]["help"] == runs.source
+    assert [plain(st.calls[i][1][0]) for i in (1, 3)] == ["arm_L.json", "arm_L.json"]
+    st = RecordingSt()
+    charts.row(st, [model])
+    assert [c[0] for c in st.calls] == ["metric", "caption"] and st.calls[0][2]["help"] == model.source
+
+
 def test_charts_render_at_the_fixed_width_and_fit_one_screen():
     """Part 3a (P2): every chart is CHART_WIDTH pixels wide on screen (about two-thirds of the ~900-pixel page body
     at 1366x768) and at most MAX_HEIGHT_IN inches tall at 100 pixels per inch (one screen below Streamlit's header)."""
@@ -124,7 +160,7 @@ def test_charts_render_at_the_fixed_width_and_fit_one_screen():
 
 def test_markdown_escaping_keeps_file_text_as_typed():
     from app import charts
-    for text in ("X_train/y_train", "a | b", "$x$", "[link](http://x)", "**bold**", "<b>", "feature = y + noise",
+    for text in ("X_train/y_train", "a | b", "$x$", "[link](http://x)", "![img](http://x/a.png)", "**bold**", "<b>", "feature = y + noise",
                  "0.500 to 0.500", "-0.021"):
         assert plain(charts.escape(text)) == text == charts.unescape(charts.escape(text))
         assert not [ch for i, ch in enumerate(charts.escape(text)) if ch in "_*|$[]<>"
