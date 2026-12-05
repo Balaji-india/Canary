@@ -99,8 +99,9 @@ Claude updates this at the end of every mission. If a mission stops early, write
 
 **M7 Lab Monitor and the game**
 - [ ] 7.1 Dashboard pages
-  - Demo frontend for the 2026-12-15 judging (`app/`, `docs/plans/demo_frontend.md`): Part 1 of 3 built
-    2026-12-05 (loader, read-only ledger verify, guard, Home). It is a read-only subset of 7.1.
+  - Demo frontend for the 2026-12-15 judging (`app/`, `docs/plans/demo_frontend.md`): Parts 1, 2 and 3a built
+    2026-12-05 (loader, read-only ledger verify, guard, Home, pages 3-6, projector polish). Part 3b (pages 2, 7,
+    8, README, Wi-Fi-off check) not built. It is a read-only subset of 7.1.
 - [ ] 7.2 Beat the Skeptic
 
 **M8 Results and write-up**
@@ -115,11 +116,47 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** a demo frontend for the 2026-12-15 one-to-one judging; then build-order row 10 (RQ4 code and
 lock) from B3.
 
-**Stopped at:** demo frontend Part 2 DONE (4 commits, not pushed). NEXT: demo frontend Part 3 (pages 2, 7, 8 with
-the C7 rate labels found in Part 2, `app/README.md`, offline rehearsal with Wi-Fi off, 7-minute dry run;
-`docs/plans/demo_frontend.md` section 9) before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of
-the 2026-11-23 backups and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward.
-`rq4-bank-1` stays blind: no per-run truth or sealed-table row of it is read or printed before its review.
+**Stopped at:** demo frontend Part 3a DONE (polish of Home and pages 3-6; 3 commits, not pushed). NEXT: demo
+frontend Part 3b: pages 2, 7, 8 (with the C7 rate labels found in Part 2), `app/README.md`, the Wi-Fi-off check
+(offline rehearsal, only 127.0.0.1 requests) and the 7-minute dry run (`docs/plans/demo_frontend.md` section 9),
+before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of the 2026-11-23 backups
+and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward. `rq4-bank-1` stays
+blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Demo frontend, Part 3a (2026-12-05, Opus): polish of Home and pages 3-6
+- **Asked by Balaji** after looking at every page at full screen (P1-P8). Pages 2, 7, 8 are Part 3b.
+- **Built** (`36b3cc2`, review fixes `7a27dde`):
+  - P1: under each number only the short file name; the full "file -> key" is the metric's hover help; every page
+    ends with a Sources table (`views.source_rows`: one row per shown value and file, every key written out). This
+    replaces the "source: <file> -> <key>" caption of design section 2 (Balaji's request; the design file is not
+    edited). The on-screen H9 test now checks every shown number's file and key against the Sources table and each
+    metric's help (adapted, not weakened).
+  - P2: charts at a fixed 600 px (`charts.CHART_WIDTH`, about two-thirds of the ~900 px page body at 1366x768 with
+    the sidebar open), height capped at 5.6 in at 100 px/in; the stored RQ1 PNGs at the same width.
+  - P3: a takeaway line under each title (`views.*_takeaway`), built from file values; a claim ("every run", "every
+    chain canary", "all three", "decoys remove the size cue") only when the values make it true, otherwise the plain
+    counts; computed counts are `Derived` (tripwires: false alarms = `bars.specificity.n - successes`; "Ten" = the
+    catalog's classes; "three" = the tests T1-T3) and are listed in the Sources table.
+  - P4: Home steps numbered 1-7 with arrows, step text at body size. P5: Skeptic A once (from
+    `rq1_skeptic_a.json`) beside Skeptic B, plus right class / controls / shams for A; the view refuses if the
+    comparison file's Skeptic A disagrees. P6: decoy proof = the largest plan (decoys vs old design, one chart with
+    two markers, one table) plus one line per other plan; plans paired by name and the file's `decoys` flag. P7: the
+    exploratory box worded once; "Pass rule: lower end of the interval above <bar> -> <lower end> -> passed" (the
+    view refuses if the file's verdict contradicts its own lower end and bar). P8: text values as lines (never a
+    cut-off metric beside others), Markdown tables at body size (16 px; `st.table` is 14 px), all file text escaped.
+- **Review fixes:** numbers checked before a takeaway, pass rule or chart compares or draws them (a malformed file
+  shows "Not shown" instead of a traceback); text values never as metrics in shared rows; escaping (which also stops a
+  Markdown image link in file text from loading) tested.
+- **Shown values:** no new file value; removed: the comparison file's duplicate Skeptic A (11 values), and on page 4
+  the proof's `rule`, overall `passes`, the `decoys` flags and the task-dev-2 plan's features, runs and buggy runs
+  (42 values). New on screen: the takeaway counts above (one of them, the tripwire false-alarm count, is computed).
+- **Done when:** one-off AppTest (not saved) of Home and pages 3-6 on the real repo: 0 exceptions, 0 `st.error` each.
+  `pytest -q` 1558 passed, 1 skipped: 26.19 / 25.39 / 24.95 s, median 25.39 s; `pytest -m slow` 310 passed, 3
+  skipped, 0 failed; both lock checks OK at the start and the end; `data/canary.db` and `data/sealed.db` mtimes
+  unchanged (2026-11-23T19:06:26 and 18:18:38). Layout checked in a local browser at 1366x768 (only 127.0.0.1
+  requests); server stopped, browser closed, nothing listening on 8501.
+- **Known limit:** the stored RQ1 figures (`eval/figures/rq1_*.png`, made by `eval.rq1`) have small fonts at 600 px;
+  re-drawing them is not part of 3a.
 
 ### Demo frontend, Part 2 (2026-12-05, Opus)
 - **Built** (`50cabb6` views, `9389308` charts and pages 3-6, `231d130` review fixes): `app/views.py` (one pure
@@ -2441,6 +2478,8 @@ and after). Plan: `~\.claude\plans\run-rq1-for-skeptic-b-twinkling-shell.md`. Da
   36.8 s before this work, so the 10 slowest tests are marked `slow` in `pytest.ini` (deselected by default, not deleted).
 
 ## Running or interrupted campaigns
+- **2026-12-05 (demo frontend Parts 1-3a):** none running or interrupted; no model or cloud call, no batch, no
+  ledger write.
 - **2026-11-30 to 2026-12-02 (row 10 B2, corrections 3-5):** none running or interrupted; no model or cloud call, no
   batch, no ledger write; `rq4-b09` not built.
 - **2026-11-23 (row 9):** none running or interrupted; `rq4-bank-1` finished 360/360 (no audit) and its 360 tripwire
