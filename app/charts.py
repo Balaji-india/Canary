@@ -310,3 +310,9 @@ def sources(st, view) -> None:
     """The Sources table at the bottom of every page: each shown value's file and its keys, written out in full."""
     st.subheader("Sources")
     st.markdown(md_table(SOURCES_COLUMNS, views.source_rows(view)))
+
+
+def sources_from_rows(st, rows: list[tuple[str, str, str]]) -> None:
+    """The same Sources table from rows already built (pages 2, 7 and 8: `more_views.source_rows`)."""
+    st.subheader("Sources")
+    st.markdown(md_table(SOURCES_COLUMNS, rows))

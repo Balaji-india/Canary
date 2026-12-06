@@ -225,3 +225,62 @@ def rewrite_from(db: Path, seq: int, payload: dict) -> None:
             con.execute("UPDATE ledger SET payload = ?, prev_hash = ?, hash = ? WHERE seq = ?",
                         (payload_text, prev_hash, new_hash, s))
             prev = new_hash
+
+
+# ---- Part 3b: a ledger whose first 12 entries have the real entries' shapes (made-up values), for page 2 -----------
+
+NOTEBOOK_SHA = ["a1" * 32, "b2" * 32, "c3" * 32]
+NOTEBOOK_RUNS = [f"{BLIND}-nb-run-{i}" for i in range(3)]  # run IDs: never shown on a page
+
+
+def notebook_payloads() -> list[tuple[str, str, dict]]:
+    """(hypothesis_id, status, payload) for seq 1-12: three hypotheses, one crashed run buried, two audits."""
+    out = []
+    hyps = [f"hyp-{i}" for i in range(3)]
+    verdicts = [{"ci_high": None, "ci_low": None, "mean_effect": None, "n_seeds": 0, "outcome": "inconclusive",
+                 "reason": "run failed: crash (made-up reason)"},
+                {"alpha": 0.07, "ci_high": 0.071, "ci_low": -0.023, "mean_effect": 0.024, "min_effect": 0.004,
+                 "n_seeds": 4, "outcome": "inconclusive"},
+                {"alpha": 0.07, "ci_high": 0.088, "ci_low": 0.012, "mean_effect": 0.05, "min_effect": 0.004,
+                 "n_seeds": 4, "outcome": "supported"}]
+    for i, h in enumerate(hyps):
+        out.append((h, ledger.PROPOSED, {"hypothesis": f"made-up hypothesis {i} (model {9 - i}/{i + 1})",
+                                         "model": "made-up-model"}))
+        out.append((h, ledger.PREREGISTERED, {"prereg": {"note": NOT_SHOWN}, "prereg_sha256": NOTEBOOK_SHA[i]}))
+        out.append((h, ledger.RAN, {"prereg_sha256": NOTEBOOK_SHA[i], "run_id": NOTEBOOK_RUNS[i],
+                                    "run_status": "crash" if i == 0 else "ok", "results_sha256": NOT_SHOWN,
+                                    "reason": None, "verdict": verdicts[i]}))
+    out.append((hyps[0], "graveyard", {"cause": "run failed: crash (made-up cause)", "run_id": NOTEBOOK_RUNS[0]}))
+    for i in (1, 2):
+        out.append((hyps[i], "audited", {"attempts": 1, "audit": {"bug_class": "B04", "confidence": 0.81 + i / 100,
+                                                                   "evidence": NOT_SHOWN, "verdict": "flag"},
+                                         "model": "made-up-reviewer", "role": "skeptic_x", "prompt_sha256": NOT_SHOWN,
+                                         "run_id": NOTEBOOK_RUNS[i]}))
+    return out
+
+
+def write_notebook_ledger(root: Path, later: int = 18) -> Path:
+    """A ledger: the 12 notebook entries, then `later` entries whose statuses and payloads carry the BLIND marker
+    (they stand for the bank's rows: neither their contents nor any count of their statuses may reach a page),
+    anchored at the head."""
+    db = ledger_db(root)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    db.unlink(missing_ok=True)
+    anchor = anchor_file(root)
+    anchor.unlink(missing_ok=True)
+    led = ledger.Ledger(db, anchor_path=anchor)
+    for hypothesis_id, status, payload in notebook_payloads():
+        led.append(hypothesis_id, status, payload)
+    flow = (ledger.PROPOSED, ledger.PREREGISTERED, ledger.RAN, ledger.AUDITED, ledger.AUDITED, ledger.AUDITED)
+    for i in range(later):
+        led.append(f"{BLIND}-h{i // len(flow)}", flow[i % len(flow)],
+                   {"note": f"{BLIND} {i}", "audit": {"verdict": "pass", "bug_class": "B07"}})
+    ledger.write_anchor(led, anchor)
+    return db
+
+
+def build_notebook_root(root: Path) -> Path:
+    """The page fixture repository (pages 3-6) with the notebook ledger in place of the plain one."""
+    build_page_root(root)
+    write_notebook_ledger(root)
+    return root
