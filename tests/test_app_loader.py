@@ -279,7 +279,8 @@ def test_app_code_imports_only_the_allowed_modules():
 
 def test_no_forbidden_canary_module_and_no_network_or_env_module_is_reachable():
     canary_modules = reachable_canary(set().union(*(imports_of(p) for p in app_files())))
-    assert canary_modules == {"canary.ledger", "canary.config", "canary.prereg"}
+    # Part 3b: canary.drift for page 7's synthetic demo (design section 7 allows it; it imports numpy and scipy only).
+    assert canary_modules == {"canary.ledger", "canary.config", "canary.prereg", "canary.drift"}
     assert not canary_modules & FORBIDDEN_CANARY
     files = [REPO.joinpath(*m.split(".")).with_suffix(".py") for m in canary_modules] + app_files()
     for file in files:  # app files by path, so pages in app/pages/ are checked too (Part 2)

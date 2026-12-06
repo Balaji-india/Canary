@@ -151,6 +151,12 @@ def bug_catalog(root: Path | None = None) -> dict:
     return yaml.safe_load(read_text("bug_catalog", root))
 
 
+def plan_text(root: Path | None = None) -> str:
+    """docs/plans/mission_4_2_hidden_truth.md as text (page 8 quotes its headings; Part 3b). Like `bug_catalog`, a
+    named reader of one allowlisted file, so pages never need the generic `read_text`."""
+    return read_text("rq4_plan", root)
+
+
 # ---- the ledger, read-only ---------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)

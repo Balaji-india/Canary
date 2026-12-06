@@ -410,7 +410,7 @@ def test_page_two_opens_only_the_anchor_and_the_ledger_read_only(root, monkeypat
 # spec.
 NAME_TOKENS_3B = __import__("re").compile(
     r"SHA-256|\b[Bb]\d\d?\b|-[Bb]\d\b|RQ\d|rq4[\w-]*|rq1[\w-]*|task-dev-\d|tripwire-test-\d|"
-    r"\b15 Dec\b|\.3f|\b[a-z]+(?:_[a-z0-9]+)+\b|\bT\d\b|\bR\d\b|\bL1\b|\b[Cc]\d\b")
+    r"\b15 Dec\b|\.3f|\b[a-z]+(?:_[a-z0-9]+)+\b|\bT\d\b|\bR\d\b|\bL1\b|\b[Cc]\d\b|\bG10\b")
 
 
 def hand_typed_3b(path: Path, exempt_assignments: tuple[str, ...] = ()) -> list[str]:

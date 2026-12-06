@@ -284,3 +284,85 @@ def build_notebook_root(root: Path) -> Path:
     build_page_root(root)
     write_notebook_ledger(root)
     return root
+
+
+# ---- Part 3b: files of pages 7 and 8 with the real files' shapes and made-up values ---------------------------------
+
+def _class_rates(caught: dict[str, int], n: int, n_b06: int | None = None) -> dict:
+    return {b: {"caught": c, "n": n_b06 if (b == "B06" and n_b06) else n,
+                "rate": round((c + 1) / ((n_b06 if (b == "B06" and n_b06) else n) + 2), 6)} for b, c in caught.items()}
+
+
+def trust_documents() -> dict[str, object]:
+    """name -> content of rq4/power.json, decisive_share.json and drift/power.json (made up; every value differs from
+    the real files', so a page that typed a real number would fail H9). Keys a page must not show carry NOT_SHOWN."""
+    union = {b: 5 for b in CLASSES} | {"B03": 2}
+    skeptic = {b: 4 for b in CLASSES} | {"B07": 1, "B08": 1}  # a tie for the worst class
+    trip = {b: 11 for b in CLASSES} | {"B09": 3}
+    power = {
+        "what": f"made-up simulation note {NOT_SHOWN}", "seed": 4242, "draws": 1234, "banks": 77,
+        "splits_per_bank": 33,
+        "inputs": [{"input": "seed", "value": 4242, "plan": "made-up"},
+                   {"input": "supports", "value": "made-up supports text: kinds A-C all variants", "plan": "made-up"},
+                   {"input": "rates", "value": "measured counts (made up); true class recall = posterior mean",
+                    "plan": "made-up"}],
+        "rates": {
+            "union": {"specificity_counts": [41, 43], "specificity": round(42 / 45, 6),
+                      "hidden_truth": _class_rates(union, 7), "real_guard_tested": {"B01": {"caught": 1, "n": 1,
+                                                                                         "rate": 0.667}}},
+            "skeptic_d": {"specificity_counts": [39, 43], "specificity": round(40 / 45, 6),
+                          "hidden_truth": _class_rates(skeptic, 7), "real_guard_tested": {}},
+            "tripwire_v1": {"specificity_counts": [150, 153], "specificity": round(151 / 155, 6),
+                            "hidden_truth": _class_rates(trip, 13), "real_guard_tested": {}},
+        },
+        "pass_marks": {"mean_error_within": 0.0625, "gate_wrongly_open_at_most": 0.1875,
+                       "cover_rule": f"made-up {NOT_SHOWN}"},
+        "cells": [{"kind": "A", "note": NOT_SHOWN, "cover_per_bank": {"mean": 0.123456}}],
+        "sentinel": {"settings": {"runs": 99}, "note": NOT_SHOWN},
+    }
+    decisive = {
+        "rule": "made-up rule text naming a made-up plan section", "batches": ["fake-a", "fake-b"],
+        "outcomes": {"supported": 9, "not_supported": 8, "inconclusive": 7},
+        "pooled": {"runs": 24, "bases": 11,
+                   "D": {"base_level": {"bases": 11, "share": 0.6543, "interval_bootstrap": [0.5432, 0.7654]},
+                         "run_level": {"count": 17, "n": 24, "share": 0.7083, "interval_beta": [0.55, 0.82]}},
+                   "G10": {"base_level": {"bases": 11, "share": 0.0432, "interval_bootstrap": [0.0123, 0.0876]},
+                           "run_level": {"count": 1, "n": 24, "share": 0.0417, "interval_beta": [0.01, 0.15]}}},
+        "per_batch": {"fake-a": {"note": NOT_SHOWN}},
+    }
+    drift = {
+        "status": "made-up status: design only, provisional",
+        "settings": {"campaigns": 321, "note": NOT_SHOWN},
+        "reproduction": {"choice": {"N": 61, "k": 21, "note": NOT_SHOWN}, "same_choice_as_design": True,
+                         "same_worst_case_table_as_design": False,
+                         "same_fresh_charts_as_design": {"fake_chart_a": True, "fake_chart_b": True},
+                         "fresh_chosen_tails": {"fake_chart_a": "standard"}},
+        "measured": {"note": f"{BLIND} provisional"},
+        "seconds": 12.5,
+    }
+    return {"rq4_power": power, "decisive_share": decisive, "drift_power": drift}
+
+
+PLAN_TEXT = """# Plan: a made-up RQ4 plan
+
+## 1. The question
+made-up text 9.87 with a number that must not be shown
+
+## 2. The design in plain words: one reviewed bank, many made-up populations
+made-up text
+
+## 13. Amendment 3 (made up): the sentinel rule, the week's order and the RQ4 lock
+made-up text
+
+## 14. Amendment 3, correction 1 (made up): spread through the week (fixed order)
+made-up text
+"""
+
+
+def build_part3b_root(root: Path) -> Path:
+    """The notebook repository (pages 2-6) plus the files of pages 7 and 8."""
+    build_notebook_root(root)
+    for name, content in trust_documents().items():
+        doc_path(root, name).write_text(json.dumps(content), encoding="utf-8")
+    doc_path(root, "rq4_plan").write_text(PLAN_TEXT, encoding="utf-8")
+    return root

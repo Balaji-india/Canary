@@ -316,3 +316,47 @@ def sources_from_rows(st, rows: list[tuple[str, str, str]]) -> None:
     """The same Sources table from rows already built (pages 2, 7 and 8: `more_views.source_rows`)."""
     st.subheader("Sources")
     st.markdown(md_table(SOURCES_COLUMNS, rows))
+
+
+# ---- Part 3b: pages 7 and 8 (counts with a design-input rate, pooled sums, the synthetic drift demo) ---------------
+
+def show_count(st, count, label: str | None = None) -> None:
+    """A count from rq4/power.json: 'k of n' as a metric with its full source as help, then 'rate used as a design
+    input: <rate>' (the file stores no interval for it, so none is shown), then the short file name."""
+    st.metric(label or count.label, count.text, help=count.source)
+    st.markdown(escape(count.rate_text))
+    st.caption(escape(views.short_file(count.k.file)))
+
+
+def show_pooled(st, pooled) -> None:
+    """A pooled count derived as a sum of class counts: the metric's help says how it is summed."""
+    st.metric(pooled.label, pooled.text, help=pooled.source)
+    st.caption(escape(views.short_file(pooled.inputs[0].file) + " (sum of the class counts)"))
+
+
+def demo_chart(dc) -> Figure:
+    """One rule of the synthetic drift demo: a bar per slice (its count), the R1 limit (dashed) and the R2 limit
+    (dotted), the slice where the rule fires marked. Everything comes from `canary.drift.demo_scenarios`."""
+    fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(dc.counts))), dpi=PX_PER_INCH, facecolor="white")
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot()
+    xs = list(range(len(dc.counts)))
+    ax.bar(xs, dc.counts, color=[ACCENT if x == dc.fired_at else MUTED for x in xs], width=0.6)
+    ax.axhline(dc.r1, color=SECOND, linestyle="--", linewidth=1.5, label=dc.r1_label)
+    ax.axhline(dc.r2, color=INK, linestyle=":", linewidth=1.5, label=dc.r2_label)
+    ax.set_xticks(xs, [str(x) for x in xs], fontsize=FONT - 1)
+    ax.set_ylim(0, max(dc.per_slice, max(dc.counts)) + 0.5)
+    ax.set_xlabel(f"slice or window of {dc.per_slice} runs (synthetic)", fontsize=FONT, color=INK)
+    ax.set_ylabel("count", fontsize=FONT, color=INK)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.set_title(dc.chart_title, fontsize=FONT + 1, color=INK, loc="left")
+    ax.legend(loc="upper left", fontsize=FONT - 1, frameon=False)
+    fig.tight_layout()
+    return fig
+
+
+def illustration(st, value, label: str) -> None:
+    """The Rogan-Gladen widget's answer (C8), written as a line (not a metric: it is no result) with its label."""
+    shown = "not computed (Se + Sp must be above one)" if value is None else views.fmt(float(value))
+    st.markdown(f"**{escape(label.capitalize())}:** estimated share of buggy runs = {escape(shown)}")
