@@ -116,12 +116,46 @@ Claude updates this at the end of every mission. If a mission stops early, write
 **Current focus:** a demo frontend for the 2026-12-15 one-to-one judging; then build-order row 10 (RQ4 code and
 lock) from B3.
 
-**Stopped at:** demo frontend Part 3a DONE (polish of Home and pages 3-6; 3 commits, not pushed). NEXT: demo
-frontend Part 3b: pages 2, 7, 8 (with the C7 rate labels found in Part 2), `app/README.md`, the Wi-Fi-off check
-(offline rehearsal, only 127.0.0.1 requests) and the 7-minute dry run (`docs/plans/demo_frontend.md` section 9),
-before 2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of the 2026-11-23 backups
+**Stopped at:** demo frontend Part 3a DONE and pushed (`6cced40` is on `origin/main`, confirmed 2026-12-06). Part
+3b DONE 2026-12-06 (5 commits, not pushed; accepted with a timing WARNING, see "Demo frontend, Part 3b" below).
+NEXT: Balaji's Wi-Fi-off check and his review of pages 2, 3, 7 and 8; then rehearsal 2026-12-12 to 12-13; freeze
+2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of the 2026-11-23 backups
 and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward. `rq4-bank-1` stays
 blind: no per-run truth or sealed-table row of it is read or printed before its review.
+
+### Demo frontend, Part 3b (2026-12-06, Opus): pages 2, 7, 8, README; timing record
+- **Commits** (not pushed; `origin/main` = `6cced40`):
+  - `cb6eb52` Demo frontend part 3b: takeaway fixes, RQ1 figures, design amendment 1
+  - `82fa51a` Demo frontend part 3b: page 2 lab notebook (entries 1-12, live read-only verify with C1 fields)
+  - `947e0c2` Demo frontend part 3b: pages 7 trust and drift, 8 what comes next (C7 labels, design-input rates,
+    synthetic drift demo, Rogan-Gladen illustration, quoted plan headings)
+  - `b79fb6e` Demo frontend part 3b: app README (start and stop, allowlist rule, offline check, safe and never-live
+    commands)
+  - `acf7f91` Demo frontend part 3b: review fix (page 7 shows rule L1's note under tripwire_v1's B06 count, from the
+    tripwire test file, only when both files describe the same canaries)
+- **Done when** (Part 3b session): one-off AppTest (not saved) of all 8 pages: 0 exceptions and 0 `st.error`. Page 2
+  verify button OK: 5033 entries, anchor entry 5033, anchor match True, head c00ed30e4e0c. `pytest -m slow` 322
+  passed, 3 skipped, 0 failed; both lock checks OK at the start and the end; `data/canary.db` and `data/sealed.db`
+  mtimes unchanged (2026-11-23T19:06:26 and 2026-11-23T18:18:38); nothing listening on port 8501 at the end.
+- **Timing:**
+  - 2026-12-06 morning, Part 3b session (Edge open): `pytest -q` 43.07, 39.38, 39.11 s, median 39.38 s; without the
+    two new test files 37.97 and 36.57 s. The session stopped at step 6 as required (rule: 30 s or more = stop).
+  - 2026-12-06 evening, Balaji in a plain PowerShell window, after a fresh restart, Edge closed, one warm-up run
+    (35.18 s) not counted: full fast suite (1607 passed, 1 skipped, 325 deselected) 30.85, 37.94, 32.51 s, median
+    32.51 s. Same conditions, without `tests/test_app_notebook.py` and `tests/test_app_trust_next.py` (1560 passed,
+    1 skipped, 313 deselected): 28.93, 30.98, 29.84 s, median 29.84 s. An earlier evening run without a fresh
+    restart (45.95 s) was not counted.
+  - Like-for-like cost of the two new test files: 32.51 - 29.84 = 2.67 s. With the 2026-12-05 median of 25.39 s, a
+    normal-day estimate is about 28.1 s (warning band 28-30 s).
+- **Decision 2026-12-06** (Balaji, on Claude's recommendation in chat, after the like-for-like check above): Part 3b
+  accepted with a timing WARNING. Reason: the two new test files cost 2.67 s like-for-like, as expected (they took
+  3.99 s alone); the median at or above 30 s came from the laptop being slower that day (the suite without the new
+  files was itself 29.84 s, against 25.39 s on 2026-12-05). The 2026-12-01 timing rule is unchanged. Until
+  2026-12-15, any test added for demo polish goes under the slow marker, so the fast suite does not grow. After
+  2026-12-15, before adding more fast tests, make the Part 3b fast tests faster without weakening them, checked
+  like-for-like (with and without the files, in the same session).
+- **Stopped at:** Balaji's Wi-Fi-off check and his review of pages 2, 3, 7 and 8; then rehearsal 2026-12-12 to 12-13;
+  2026-12-14 freeze.
 
 ### Demo frontend, Part 3a (2026-12-05, Opus): polish of Home and pages 3-6
 - **Asked by Balaji** after looking at every page at full screen (P1-P8). Pages 2, 7, 8 are Part 3b.
