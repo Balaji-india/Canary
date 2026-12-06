@@ -476,7 +476,28 @@ def trust_and_drift(root=None) -> dict:
         "demo": drift_demo(),
     }
     return {"takeaway": trust_takeaway(blocks, how_rates), "how_rates": how_rates, "supports": supports,
-            "reviewers": blocks, "per_class": table, "decisive": decisive, "drift": drift_view}
+            "reviewers": blocks, "per_class": table, "rule_l1": tripwire_l1(root, blocks), "decisive": decisive,
+            "drift": drift_view}
+
+
+def tripwire_l1(root, blocks: list[dict]) -> list[Num]:
+    """Review fix (Part 3b): tripwire_v1's B06 count in power.json includes the obvious-tier B06 canaries that rule L1
+    plants and catches the same way; the tripwire test file says so ("true by definition, not evidence"). Shown under
+    the per-class table, from that file, only when it is the batch of the C7 label and its B06 canaries equal the n
+    page 7 shows (so the two files describe the same canaries); otherwise nothing is claimed."""
+    t = views.read("tripwire_test", root)
+    shown = next(b for b in blocks if b["reviewer"] == "tripwire_v1")["counts"]["B06"]
+    try:
+        batch = t.get(("batch",))
+        canaries = t.num("B06 canaries in the tripwire test", "per_class", "B06", "canaries")
+    except ViewError:
+        return []
+    if batch != C7_LABELS["tripwire_v1"] or canaries.value != shown.n.value:
+        return []
+    left = t.num("Of them, obvious-tier canaries left to rule L1", "rule_b06_obvious", "canaries")
+    caught = t.num("Caught by rule L1", "rule_b06_obvious", "caught_by_rule")
+    views.require_numbers(canaries, left, caught)
+    return [canaries, left, caught, t.num("Rule L1", "rule_b06_obvious", "note")]
 
 
 def trust_takeaway(blocks: list[dict], how_rates: Num) -> Takeaway:

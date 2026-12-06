@@ -61,7 +61,7 @@ def fixture_value(file: str, key: tuple):
         text = fx.PLAN_TEXT.split("\n")[int(line.split()[1]) - 1]
         assert text.startswith("## ")
         return text[len("## "):]
-    value = fx.trust_documents()[FILE_OF[file]]
+    value = (fx.trust_documents() | fx.page_documents())[FILE_OF[file]]
     for part in key:
         value = value[part]
     return value
@@ -79,7 +79,28 @@ def check_values(view) -> None:
 def test_every_page_seven_value_equals_its_key(trust_view):
     check_values(trust_view)
     files = {n.file for n in views.numbers(trust_view)}
-    assert files == {loader.ALLOWLIST[n] for n in ("rq4_power", "decisive_share", "drift_power")}
+    assert files == {loader.ALLOWLIST[n] for n in ("rq4_power", "decisive_share", "drift_power", "tripwire_test")}
+
+
+def test_rule_l1s_note_sits_under_the_table_only_when_both_files_describe_the_same_canaries(trust_view, root,
+                                                                                         tmp_path):
+    assert [(n.key, n.value) for n in trust_view["rule_l1"]] == [
+        (("per_class", "B06", "canaries"), 13), (("rule_b06_obvious", "canaries"), 6),
+        (("rule_b06_obvious", "caught_by_rule"), 5), (("rule_b06_obvious", "note"), "made-up rule note")]
+    tripwire_n = next(b for b in trust_view["reviewers"] if b["reviewer"] == "tripwire_v1")["counts"]["B06"].n
+    assert trust_view["rule_l1"][0].value == tripwire_n.value
+    for change in ({"per_class_b06": 12}, {"batch": "another-batch"}, {"drop": True}):
+        other = shutil.copytree(root, tmp_path / str(len(list(tmp_path.iterdir()))))
+        path = fx.doc_path(other, "tripwire_test")
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if "per_class_b06" in change:
+            doc["per_class"]["B06"]["canaries"] = change["per_class_b06"]
+        elif "batch" in change:
+            doc["batch"] = change["batch"]
+        else:
+            del doc["per_class"]["B06"]["canaries"]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        assert more_views.trust_and_drift(other)["rule_l1"] == [], change
 
 
 def test_the_c7_labels_are_verbatim_and_every_reviewer_is_labelled(trust_view):
@@ -293,7 +314,7 @@ def test_pages_seven_and_eight_open_only_their_allowlisted_files(root, monkeypat
     both(root)
     mine = {p for p in seen if root.resolve() in p.parents or REPO in p.parents}
     assert mine == {fx.doc_path(root, n).resolve() for n in ("rq4_power", "decisive_share", "drift_power",
-                                                             "rq4_plan")}
+                                                             "tripwire_test", "rq4_plan")}
 
 
 def test_pages_seven_and_eight_open_no_database_folder_or_socket(root, monkeypatch):
@@ -436,6 +457,8 @@ def test_page_seven_shows_every_value_with_its_source_and_honest_labels(root, mo
     assert sorted(out["metrics"]) == sorted(expected)  # every metric on screen comes from the view
     table = view["per_class"]
     assert [list(table.columns)] + [charts.cells(r) for r in table.rows] in out["tables"]
+    l1 = charts.SEPARATOR.join(f"**{n.label}:** {n.text}" for n in view["rule_l1"])  # screen() unescapes
+    assert view["rule_l1"] and any(l1 in m and "rule L1" in m for m in out["markdown"]), out["markdown"]
     sources = out["tables"][-1]
     assert sources[0] == ["Shown as", "File", "Key"]
     for num in views.numbers(view):

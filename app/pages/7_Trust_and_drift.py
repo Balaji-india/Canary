@@ -32,6 +32,8 @@ for column, block in zip(st.columns(len(view["reviewers"])), view["reviewers"]):
             charts.show_count(st, worst)
         charts.show_count(st, block["clean"])
 charts.table(st, view["per_class"])
+if view["rule_l1"]:
+    charts.notes_line(st, view["rule_l1"], "tripwire_v1, class B06: rule L1's canaries are inside this count")
 
 st.subheader("Decisive share")
 d = view["decisive"]

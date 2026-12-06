@@ -140,11 +140,13 @@ def page_documents() -> dict[str, object]:
     tripwire = {
         "batch": "tripwire-test-1", "label": "made-up label", "held_out_shapes": "made-up held-out note",
         "b09": "made-up B09 note", "runs": 91, "canaries": 51, "clean": 40,
-        "rule_b06_obvious": {"note": "made-up rule note"},
+        "rule_b06_obvious": {"note": "made-up rule note", "canaries": 6, "caught_by_rule": 5},
         "headline": {"note": "made-up: B06 obvious left out", "control_specificity": tw(19, 20, 31),
                      "sham_specificity": tw(18, 20, 32)},
+        # Part 3b: page 7 shows rule L1's note only when this B06 "canaries" equals tripwire_v1's B06 n in
+        # trust_documents (13): the two files then describe the same canaries.
         "per_class": {b: {"headline_fired": tw(4 + i % 2, 5, 33 + i), "rule_canaries_outside_headline": i % 2}
-                      for i, b in enumerate(CLASSES)},
+                      | ({"canaries": 13} if b == "B06" else {}) for i, b in enumerate(CLASSES)},
         "bars": {"chain_classes": "made-up chain classes", "outcome": "FAILED",
                  "recall_fired_chain": {**tw(40, 43, 44), "bar": 0.85, "meets_bar": False,
                                         "missed_runs": [f"{BLIND}-run-2"]},
