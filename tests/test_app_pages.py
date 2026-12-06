@@ -145,9 +145,16 @@ def test_charts_render_at_the_fixed_width_and_fit_one_screen():
     assert charts.CHART_WIDTH <= 2 * 900 / 3 and charts.FIG_WIDTH_IN * charts.PX_PER_INCH == charts.CHART_WIDTH
     assert charts.MAX_HEIGHT_IN * charts.PX_PER_INCH <= 768 - 150
     tree = tree_of(APP_DIR / "charts.py")
+    # Part 3b (F3): page 3's stored RQ1 figures are shown at the full content width by `image_full`, the one
+    # exception; every other chart or image call keeps the fixed width.
+    full = {id(n) for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == "image_full" for n in ast.walk(f)}
+    widths = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and ast.unparse(node.func) in ("st.pyplot", "st.image"):
-            assert {k.arg: ast.unparse(k.value) for k in node.keywords}.get("width") == "CHART_WIDTH"
+            width = {k.arg: ast.unparse(k.value) for k in node.keywords}.get("width")
+            widths.append(width)
+            assert width == ("FULL_WIDTH" if id(node) in full else "CHART_WIDTH")
+    assert widths.count("FULL_WIDTH") == 1 and widths.count("CHART_WIDTH") >= 2
     many = [(f"B{i:02d}", 0.5, 0.25, 0.75) for i in range(1, 31)]
     for fig in (charts.interval_chart(many, xlabel="x"),
                 charts.paired_chart([r[0] for r in many], [("a", [r[1:] for r in many]), ("b", [r[1:] for r in many])],
@@ -508,3 +515,25 @@ def test_home_numbers_the_seven_steps_with_arrows_and_writes_them_at_body_size(s
     assert [line.split("**")[1].rstrip(":") for line in lines] == names
     captions = [c.value for c in at.caption]
     assert not [c for c in captions for line in lines if line.split(":** ", 1)[1] in c]
+
+
+# ---- Part 3b (F3): page 3's stored RQ1 figures at the full content width ----------------------------------------
+
+def test_page_three_shows_the_stored_figures_at_full_width_one_under_the_other():
+    """F3: the figures go through charts.image_full (width 'stretch', Streamlit's full content width), outside any
+    columns, so they stack; no other page uses it."""
+    from app import charts
+    tree = tree_of(APP_DIR / "pages" / "3_RQ1.py")
+    called = [ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    assert "charts.image_full" in called and "charts.image" not in called
+    loop = [n for n in tree.body if isinstance(n, ast.For) and "image_full" in ast.unparse(n)]
+    assert len(loop) == 1 and ast.unparse(loop[0].iter) == "view['figures']"  # top level: not inside st.columns
+    for page in PAGES:
+        if page != "3_RQ1.py":
+            assert "image_full" not in (APP_DIR / "pages" / page).read_text(encoding="utf-8"), page
+    st = RecordingSt()
+    img = views.Image("Recall per class", "eval/figures/rq1_recall.png", b"png")
+    charts.image_full(st, img)
+    assert [c[0] for c in st.calls] == ["image", "caption"]
+    assert st.calls[0][2] == {"caption": "Recall per class", "width": "stretch"}
+    assert plain(st.calls[1][1][0]) == "rq1_recall.png"

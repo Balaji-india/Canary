@@ -228,3 +228,26 @@ No ledger write, no model call, no pip.
 - **C8** The Rogan-Gladen widget computes only when Se + Sp > 1, clips to [0, 1], and is labelled "illustration,
   your inputs".
 - **C9** This file.
+
+## Amendment 1 (5 Dec 2026)
+
+**Credit.** Proposed by Claude in chat after Balaji viewed the pages; accepted by Balaji on 5 Dec 2026. Earlier
+sections are not rewritten; where this amendment differs, it replaces them.
+
+1. **P1, sources display (replaces the caption rule of section 2, "Every number on screen carries a caption
+   `source: <file> -> <key>`").** Under each number only the short file name; the full `<file> -> <key>` is the
+   number's hover help; every page ends with a Sources table that lists each shown value's file and every key
+   written out in full. The traceability tests are kept: H9 checks every shown number against its file and key, and
+   on screen against the Sources table and the metric's help (adapted, not weakened).
+2. **Takeaways built from file values.** Each page has one plain-words line under its title. Code builds it from
+   file values: a claim ("every run", "all three", "passed") is written only when the values make it true,
+   otherwise the plain counts; every number in it is a file key or a marked derived count listed in the Sources
+   table. Wording given in a request is an example of intent: a claim no file value supports is not used.
+3. **F1, page 6 takeaway.** "The locked test passed: every chain canary fired, and <bars.specificity.successes> of
+   <bars.specificity.n> clean runs passed (the file counts a clean run that fired or could not be verified as not
+   passed)." The bracket only when `headline.note` says how specificity is counted and the headline's specificity
+   counts equal `bars.specificity`. No "false alarm" count, and no timeout on screen (no allowlisted file states it).
+4. **F2, page 5 takeaway.** "<cells.skeptic_d.models[0]> can do the task: all three locked tests passed." The model
+   is named from the file instead of "A much larger model".
+5. **F3, page 3 figures.** The two stored RQ1 figures at the full content width, one under the other (no new
+   numbers). This is the one exception to the fixed chart width of Part 3a.

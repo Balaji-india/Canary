@@ -561,10 +561,11 @@ def ceiling(root=None) -> dict:
         return br.rate(label, base, "hits", "of", "value", "interval_95_jeffreys", jeffreys)
 
     outcome = arm.num("Outcome", "outcome", "outcome")
+    model = arm.num("Model", *cell, "models", 0)
     return {
-        "takeaway": ceiling_takeaway(outcome, tests),
+        "takeaway": ceiling_takeaway(outcome, tests, model),
         "outcome": outcome,
-        "model": arm.num("Model", *cell, "models", 0),
+        "model": model,
         "batches": arm.num("Batches", "batches"),
         "claim": arm.num("Claim", "claim"),
         "tests": tests,
@@ -593,14 +594,16 @@ def pass_rule(test: Estimate) -> str:
     return f"Pass rule: lower end of the interval above {test.bar.text} -> {fmt(test.interval.value[0])} -> {verdict}"
 
 
-def ceiling_takeaway(outcome: Num, tests: list[Estimate]) -> Takeaway:
-    """'A much larger model can do the task: all three locked tests passed' only when the file's outcome is SOLVABLE
-    and every test's stored result is true; otherwise the outcome and each test's result as they are."""
+def ceiling_takeaway(outcome: Num, tests: list[Estimate], model: Num) -> Takeaway:
+    """'<cells.skeptic_d.models[0]> can do the task: all three locked tests passed' only when the file's outcome is
+    SOLVABLE and every test's stored result is true; otherwise the outcome and each test's result as they are.
+
+    Part 3b (F2): the model is named from the file (it said "A much larger model", which no file key states)."""
     passed = tuple(t.passed for t in tests)
     if outcome.value == "SOLVABLE" and all(p.value is True for p in passed):
         count = Derived(count_word(len(tests)), outcome.file, "number of locked tests: "
                         + ", ".join(key_text(p.key) for p in passed), passed)
-        return Takeaway(f"A much larger model can do the task: all {count.text} locked tests passed.", (outcome,),
+        return Takeaway(f"{model.text} can do the task: all {count.text} locked tests passed.", (outcome, model),
                         (count,))
     results = ", ".join(f"{t.label.split(':')[0]} {'passed' if t.passed.value else 'not passed'}" for t in tests)
     return Takeaway(f"The ceiling check's outcome is {outcome.text}: {results}.", (outcome,) + passed)
@@ -634,8 +637,14 @@ def tripwires(root=None) -> dict:
         for bug in CLASSES)
     outcome = t.num("Locked test", "bars", "outcome")
     gates = [gate("Chain canaries fired", "recall_fired_chain"), gate("Clean runs passed", "specificity")]
+    note = t.num("Tripwire headline", "headline", "note")
+    try:  # only the takeaway's bracket needs these; without them the bracket is left out, the page still shows
+        headline_specificity = (t.num("Headline clean runs passed (k)", "headline", "specificity", "successes"),
+                                t.num("Headline clean runs passed (n)", "headline", "specificity", "n"))
+    except ViewError:
+        headline_specificity = None
     return {
-        "takeaway": tripwires_takeaway(outcome, *gates),
+        "takeaway": tripwires_takeaway(outcome, *gates, note, headline_specificity),
         "outcome": outcome,
         "batch": t.num("Batch", "batch"),
         "label": t.num("Label", "label"),
@@ -673,21 +682,31 @@ def tripwires(root=None) -> dict:
     }
 
 
-def tripwires_takeaway(outcome: Num, recall: Gate, specificity: Gate) -> Takeaway:
-    """'The locked test passed: every chain canary fired, and <n - k> of <n> clean runs raised a false alarm' only
-    when the stored outcome is PASSED and the chain recall is k == n; the false alarms are the specificity's n minus
-    its successes (the file counts a fired or unverifiable clean run as not passed). Otherwise the counts as they are."""
+# The words of the file's headline note that say how specificity is counted (Part 3b, F1). The takeaway's bracket is
+# written only when the note says this and the headline's specificity counts are the bars' own.
+SPECIFICITY_NOTE = "specificity counts fired and unverifiable"
+
+
+def tripwires_takeaway(outcome: Num, recall: Gate, specificity: Gate, note: Num,
+                       headline_specificity: tuple[Num, Num] | None) -> Takeaway:
+    """'The locked test passed: every chain canary fired, and <k> of <n> clean runs passed (the file counts a clean
+    run that fired or could not be verified as not passed).' only when the stored outcome is PASSED and the chain
+    recall is k == n. The bracket needs the file's headline note to say SPECIFICITY_NOTE, and the headline's
+    specificity counts to equal bars.specificity (the note sits under `headline`); otherwise it is left out.
+    Otherwise the counts as they are.
+
+    Part 3b (F1): no "false alarm" wording, no computed count; k and n are bars.specificity's own keys."""
     rec, spec = recall.rate, specificity.rate
     used = (outcome, rec.k, rec.n, spec.k, spec.n)
     if outcome.value == "PASSED" and rec.n.value > 0 and rec.k.value == rec.n.value:
-        alarms = spec.n.value - spec.k.value
-        if alarms == 0:
-            return Takeaway("The locked test passed: every chain canary fired, and no clean run raised a false "
-                            "alarm.", used)
-        count = Derived(str(alarms), spec.n.file, f"{key_text(spec.n.key)} - {key_text(spec.k.key)}",
-                        (spec.n, spec.k))
-        return Takeaway(f"The locked test passed: every chain canary fired, and {count.text} of {spec.n.text} clean "
-                        "runs raised a false alarm.", used, (count,))
+        text = (f"The locked test passed: every chain canary fired, and {spec.k.text} of {spec.n.text} clean runs "
+                "passed")
+        head_k, head_n = headline_specificity or (None, None)
+        if (headline_specificity is not None and SPECIFICITY_NOTE in str(note.value)
+                and (head_k.value, head_n.value) == (spec.k.value, spec.n.value)):
+            return Takeaway(f"{text} (the file counts a clean run that fired or could not be verified as not "
+                            "passed).", used + (note, head_k, head_n))
+        return Takeaway(f"{text}.", used)
     return Takeaway(f"The locked test outcome is {outcome.text}: chain canaries fired {rec.text}; clean runs passed "
                     f"{spec.text}.", used)
 

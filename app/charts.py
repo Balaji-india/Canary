@@ -293,6 +293,16 @@ def image(st, img: views.Image) -> None:
     st.caption(escape(views.short_file(img.file)))
 
 
+FULL_WIDTH = "stretch"  # Streamlit's width option: as wide as the page body
+
+
+def image_full(st, img: views.Image) -> None:
+    """A stored figure at the full content width, with its label and short file name (Part 3b, F3: the stored RQ1
+    figures have small fonts, so page 3 shows them as wide as the page, one under the other)."""
+    st.image(img.data, caption=img.label, width=FULL_WIDTH)
+    st.caption(escape(views.short_file(img.file)))
+
+
 SOURCES_COLUMNS = ("Shown as", "File", "Key")
 
 

@@ -1,6 +1,7 @@
 """Page 3 of the demo frontend: RQ1, Skeptic A on rq1-full, with Skeptic B beside it. Aggregates only: the loader
 removes the per-run records before this page could see them. Every number comes from app.views with its source.
 Part 3a: a takeaway line, Skeptic A shown once (beside Skeptic B), a Sources table at the bottom.
+Part 3b (F3): the stored figures at the full content width.
 Design: docs/plans/demo_frontend.md section 6.
 """
 import streamlit as st
@@ -39,7 +40,7 @@ charts.figure(st, charts.interval_chart(charts.rate_rows(rates), xlabel="share o
               "dots: the files' raw rates; bars: their intervals; " + charts.short_files(rates))
 
 st.subheader("Figures from the RQ1 evaluation")
-for image in view["figures"]:
-    charts.image(st, image)
+for image in view["figures"]:  # Part 3b (F3): each at the full content width, one under the other
+    charts.image_full(st, image)
 
 charts.sources(st, view)

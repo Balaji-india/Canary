@@ -415,7 +415,9 @@ def test_the_ceiling_takeaway(root, tmp_path, all_views):
 
     copy = edited_root(root, tmp_path, "ceiling_arm_l", solvable)
     t = views.ceiling(copy)["takeaway"]
-    assert t.text == "A much larger model can do the task: all three locked tests passed."
+    # Part 3b (F2): the model is named from cells.skeptic_d.models[0], not "A much larger model".
+    assert t.text == "fake/cloud-model can do the task: all three locked tests passed."
+    assert ("cells", "skeptic_d", "models", 0) in [n.key for n in t.used]
     assert [d.text for d in t.derived] == ["three"] and len(t.derived[0].inputs) == 3
     assert all(n.value is True for n in t.derived[0].inputs)
     check_takeaway_in(copy, t)
@@ -436,25 +438,54 @@ def test_the_tripwire_takeaway(root, tmp_path, all_views):
         d["bars"].update(outcome="PASSED")
         d["bars"]["recall_fired_chain"].update(successes=43)
 
+    # Part 3b (F1): "k of n clean runs passed" from bars.specificity's own keys; no "false alarm" wording and no
+    # computed count. The made-up headline note does not say how specificity is counted, so no bracket.
     copy = edited_root(root, tmp_path, "tripwire_test", passed)
     t = views.tripwires(copy)["takeaway"]
-    assert t.text == ("The locked test passed: every chain canary fired, and 3 of 40 clean runs raised a false "
-                      "alarm.")
-    (alarms,) = t.derived
-    n, k = alarms.inputs
-    assert int(alarms.text) == n.value - k.value == 3
-    assert alarms.how == "bars.specificity.n - bars.specificity.successes"
+    assert t.text == "The locked test passed: every chain canary fired, and 37 of 40 clean runs passed."
+    assert t.derived == () and "alarm" not in t.text and "timeout" not in t.text and "timed out" not in t.text
     check_takeaway_in(copy, t)
 
 
-def test_the_tripwire_takeaway_with_no_false_alarm_and_with_a_missed_canary(root, tmp_path):
+def headline_says_how(d):
+    """The real file's wording: the note says how specificity is counted; headline counts equal the bars'."""
+    d["headline"].update(note="fired only; B06 obvious left out; specificity counts fired and unverifiable")
+    d["headline"]["specificity"] = {"successes": d["bars"]["specificity"]["successes"],
+                                    "n": d["bars"]["specificity"]["n"]}
+
+
+def test_the_tripwire_takeaway_bracket_needs_the_note_and_the_same_counts(root, tmp_path):
+    def passed(d):
+        d["bars"].update(outcome="PASSED")
+        d["bars"]["recall_fired_chain"].update(successes=43)
+        headline_says_how(d)
+
+    copy = edited_root(root, tmp_path, "tripwire_test", passed)
+    t = views.tripwires(copy)["takeaway"]
+    assert t.text == ("The locked test passed: every chain canary fired, and 37 of 40 clean runs passed (the file "
+                      "counts a clean run that fired or could not be verified as not passed).")
+    cited = {views.key_text(n.key) for n in t.used}
+    assert cited == {"bars.outcome", "bars.recall_fired_chain.successes", "bars.recall_fired_chain.n",
+                     "bars.specificity.successes", "bars.specificity.n", "headline.note",
+                     "headline.specificity.successes", "headline.specificity.n"}
+    check_takeaway_in(copy, t)
+
+    def other_counts(d):
+        passed(d)
+        d["headline"]["specificity"].update(successes=36)
+
+    t = views.tripwires(edited_root(root, tmp_path / "second", "tripwire_test", other_counts))["takeaway"]
+    assert t.text == "The locked test passed: every chain canary fired, and 37 of 40 clean runs passed."
+
+
+def test_the_tripwire_takeaway_with_every_clean_run_passed_and_with_a_missed_canary(root, tmp_path):
     def clean(d):
         d["bars"].update(outcome="PASSED")
         d["bars"]["recall_fired_chain"].update(successes=43)
         d["bars"]["specificity"].update(successes=40)
 
     t = views.tripwires(edited_root(root, tmp_path, "tripwire_test", clean))["takeaway"]
-    assert t.text == "The locked test passed: every chain canary fired, and no clean run raised a false alarm."
+    assert t.text == "The locked test passed: every chain canary fired, and 40 of 40 clean runs passed."
     assert t.derived == ()
 
     def missed(d):
