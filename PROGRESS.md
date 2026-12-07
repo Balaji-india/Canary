@@ -101,7 +101,7 @@ Claude updates this at the end of every mission. If a mission stops early, write
 - [ ] 7.1 Dashboard pages
   - Demo frontend for the 2026-12-15 judging (`app/`, `docs/plans/demo_frontend.md`): Parts 1, 2 and 3a built
     2026-12-05 (loader, read-only ledger verify, guard, Home, pages 3-6, projector polish). Part 3b (pages 2, 7,
-    8, README, Wi-Fi-off check) not built. It is a read-only subset of 7.1.
+    8, README) built 2026-12-06; Wi-Fi-off check passed 2026-12-06. It is a read-only subset of 7.1.
 - [ ] 7.2 Beat the Skeptic
 
 **M8 Results and write-up**
@@ -117,14 +117,15 @@ Claude updates this at the end of every mission. If a mission stops early, write
 lock) from B3.
 
 **Stopped at:** demo frontend Part 3a DONE and pushed (`6cced40` is on `origin/main`, confirmed 2026-12-06). Part
-3b DONE 2026-12-06 (5 commits, not pushed; accepted with a timing WARNING, see "Demo frontend, Part 3b" below).
-NEXT: Balaji's Wi-Fi-off check and his review of pages 2, 3, 7 and 8; then rehearsal 2026-12-12 to 12-13; freeze
-2026-12-14. Then B3 in the student's window (first confirm the Google Drive copies of the 2026-11-23 backups
+3b DONE and pushed 2026-12-06 (6 commits, `6cced40..ba76893`; accepted with a timing WARNING, see "Demo frontend,
+Part 3b" below). Wi-Fi-off check passed 2026-12-06. NEXT: small polish from Balaji's page notes if any (spare days
+2026-12-07 to 12-11), then rehearsal 2026-12-12 to 12-13, freeze 2026-12-14, judging 2026-12-15.
+Then B3 in the student's window (first confirm the Google Drive copies of the 2026-11-23 backups
 and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward. `rq4-bank-1` stays
 blind: no per-run truth or sealed-table row of it is read or printed before its review.
 
 ### Demo frontend, Part 3b (2026-12-06, Opus): pages 2, 7, 8, README; timing record
-- **Commits** (not pushed; `origin/main` = `6cced40`):
+- **Commits** (pushed 2026-12-06 together with the PROGRESS commit `ba76893`: `6cced40..ba76893`):
   - `cb6eb52` Demo frontend part 3b: takeaway fixes, RQ1 figures, design amendment 1
   - `82fa51a` Demo frontend part 3b: page 2 lab notebook (entries 1-12, live read-only verify with C1 fields)
   - `947e0c2` Demo frontend part 3b: pages 7 trust and drift, 8 what comes next (C7 labels, design-input rates,
@@ -154,8 +155,12 @@ blind: no per-run truth or sealed-table row of it is read or printed before its 
   2026-12-15, any test added for demo polish goes under the slow marker, so the fast suite does not grow. After
   2026-12-15, before adding more fast tests, make the Part 3b fast tests faster without weakening them, checked
   like-for-like (with and without the files, in the same session).
-- **Stopped at:** Balaji's Wi-Fi-off check and his review of pages 2, 3, 7 and 8; then rehearsal 2026-12-12 to 12-13;
-  2026-12-14 freeze.
+- **Wi-Fi-off check** (2026-12-06, Balaji; Edge DevTools Network tab, Keep log on, filter `-domain:127.0.0.1`, Wi-Fi
+  off, each of the 8 pages reloaded with Ctrl+R): all 8 pages loaded with no error box; the filtered count was 0 of 70
+  requests (no request to any host other than 127.0.0.1). Page 2 "Verify chain now": OK, 5033 entries, anchor entry
+  5033, anchor matches yes, head hash c00ed30e4e0c. Server stopped afterwards; nothing listening on port 8501. PASSED.
+- **Stopped at:** small polish from Balaji's page notes if any (spare days 2026-12-07 to 12-11), then rehearsal
+  2026-12-12 to 12-13, freeze 2026-12-14, judging 2026-12-15.
 
 ### Demo frontend, Part 3a (2026-12-05, Opus): polish of Home and pages 3-6
 - **Asked by Balaji** after looking at every page at full screen (P1-P8). Pages 2, 7, 8 are Part 3b.
