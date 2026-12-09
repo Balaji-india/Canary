@@ -17,6 +17,48 @@ Next: tripwire sittings C and D.
 
 ---
 
+## Demo app
+
+A local Streamlit app shows Canary's finished, already-analysed work, page by page. It is read-only and works
+offline: it reads an allowlist of files only, writes nothing and calls no model. Details are in
+[`app/README.md`](app/README.md).
+
+Start it in PowerShell from the repo folder, then open **http://127.0.0.1:8501**. To stop it, press `Ctrl+C` in
+that window.
+
+```powershell
+.venv\Scripts\python.exe -B -m streamlit run app\Home.py
+```
+
+![Home: title, idea and the honest loop](docs/images/demo/01_home_hero.png)
+*Home: "A lab that measures its own reviewer.", with the honest loop from Propose to Record.*
+
+![Home: What works](docs/images/demo/02_home_what_works.png)
+*Home, What works: each part of Canary with its status and a link to the page that shows it.*
+
+![Lab notebook after Verify chain now](docs/images/demo/03_lab_notebook_verify.png)
+*Lab notebook: after "Verify chain now", the read-only chain check says OK and the chain links light up.*
+
+![RQ1](docs/images/demo/04_rq1.png)
+*RQ1: can a small local reviewer tell buggy runs from clean ones? Skeptic A flagged every run, so it cannot tell buggy from clean.*
+
+![Bugs and controls](docs/images/demo/05_bugs_and_controls.png)
+*Bugs and controls: the saboteur's catalog, each bug class with an obvious and a subtle version.*
+
+![Ceiling](docs/images/demo/06_ceiling.png)
+*Ceiling: can any reviewer do this task? A much larger model passed every locked test: the task can be done.*
+
+![Tripwires](docs/images/demo/07_tripwires.png)
+*Tripwires: deterministic checks beside the LLM. The locked test passed: every chain canary fired.*
+
+![Trust and drift](docs/images/demo/08_trust_and_drift.png)
+*Trust and drift: each reviewer's pooled count hides a weak class; these are measured counts, used as RQ4 design inputs.*
+
+![What comes next](docs/images/demo/09_what_comes_next.png)
+*What comes next: the RQ4 hidden-truth week. The bank is built and sealed; nothing of it has been reviewed or shown.*
+
+---
+
 ## The problem
 
 AI scientists are arriving. Systems like Sakana's *AI Scientist* and *Agent Laboratory* propose hypotheses, write
