@@ -251,3 +251,227 @@ sections are not rewritten; where this amendment differs, it replaces them.
    is named from the file instead of "A much larger model".
 5. **F3, page 3 figures.** The two stored RQ1 figures at the full content width, one under the other (no new
    numbers). This is the one exception to the fixed chart width of Part 3a.
+
+## Amendment 2 (9 Dec 2026)
+
+Visual redesign 'Canary in the coal mine' for the 15 Dec review. Direction asked for by Balaji on 9 Dec 2026 (colours
+matching Canary, animations on every page entrance and click, 3D); palette, motion and layout proposed by Claude
+(chat) on 9 Dec 2026; accepted by Balaji on 9 Dec 2026.
+
+**Scope.** Presentation only. Earlier sections are not rewritten; where this amendment differs on presentation, it
+replaces them. It changes no data, safety or honesty rule: the allowlist, `HIDDEN_KEYS`, read-only, no writes, no
+model call, offline, sources with every number, the labels and "pooled beside the worst class" stay as they are.
+Part 0 (read-only checks and this text) was done on 9 Dec 2026; the build (Parts 1-5) starts only after Balaji's go.
+The points still open at the go are in item 12.
+
+### 1. Design tokens
+
+- **Colours.** Anthracite `#1A1D24` (page background), Seam `#262A33` (cards, boxes), Canary `#F7D23E` (brand,
+  primary buttons, links, main chart series), Ochre `#C99A1E` (borders, shadow side of the bird), Lamp glow `#FFE9A8`
+  (glows only), Chalk `#F4EFE1` (body text), Slate `#9AA0AC` (captions, muted), Safe air `#6FCF97` (passed,
+  verified), Firedamp `#F2685B` (limits, cautions), Bluebell `#8FB8F0` (synthetic, illustration, not data). Text on
+  Canary buttons is Anthracite.
+- **Fixed colour meaning everywhere:** green = passed or verified, coral = limit or caution, blue = synthetic or
+  illustration, yellow = brand or action. Colour never carries meaning alone: every coloured box or pill also has its
+  word.
+- **Background:** Anthracite with very low-contrast diagonal rock-strata bands (CSS gradients). Text contrast stays at
+  least 4.5:1.
+- **Type** (local Windows fonts only, no downloads): headings "Bahnschrift", "Segoe UI", sans-serif (semibold); body
+  "Segoe UI", sans-serif; hashes and code only "Cascadia Mono", Consolas, monospace. Sentence case everywhere; no
+  all-caps or tracked-out labels; no arrows appended to link text; prose lines about 75 characters at most. Tables
+  stay at body size (Part 3a, P8).
+- **Shape:** radius 14px for cards, 999px for buttons and pills, 10px for boxes. Shadows dark and soft
+  (rgba(0,0,0,.45)), with a faint Lamp glow on hover only.
+
+### 2. The one bold element: the Home hero (CSS 3D and inline SVG only)
+
+A mine-shaft scene in perspective: 3-4 rock-strata layers at different `translateZ` depths, a miner's lamp with a
+slow breathing Lamp-glow radial gradient, and an original geometric canary perched on the lamp bracket (a plump body
+in profile from circles and ellipses in Canary and Ochre, a short cone beak, a small dark eye, a tail wedge). It is
+Claude's own design and must not resemble any brand logo, in particular no flying-bird silhouette. The scene turns a
+few degrees on the Y axis and back (about a 12 s loop) and floats gently. The title and a one-line story sit beside
+the scene, left aligned, as native Streamlit text (never inside the SVG). The story wording is chosen at the go
+(item 12, G4). No WebGL, no three.js, no model files, no new library. Every other element stays quieter.
+
+### 3. Motion (CSS only; `transform` and `opacity` only; no JavaScript)
+
+1. Page entrance, every page: a soft Lamp-glow sweep across the page header (about 500 ms), then the main content
+   rises in one short staggered cascade (about 40 ms apart, about 600 ms in total at most).
+2. Buttons press in (scale .97, translateY 1px) with a Canary glow ring on `:active`, and a visible `:focus-visible`
+   ring.
+3. Cards lift and tilt in 3D on hover (perspective, rotateX about 3 degrees, translateY -3px).
+4. Sidebar page links: a Canary marker slides in on hover and stays on the current page (`aria-current="page"`).
+5. Expanders open with a smooth reveal (none is on a page today; the rule is for any later one).
+6. Sliders: a Canary thumb with a glow while dragged (`[data-dragging]` on the thumb in 1.66.1).
+7. Home: the seven steps of the loop as cards on a mine-cart track in perspective (a `rotateX` plane), with a small
+   lamp light travelling from step 1 to step 7 (about an 8 s loop). On narrow widths the track becomes two rows (4 + 3).
+8. Page 2: when "Verify chain now" shows OK, a short row of chain links lights up in Safe air one after another, once.
+9. Home "What works" cards flip in slightly (rotateX from -12 degrees) during the entrance cascade.
+10. `@media (prefers-reduced-motion: reduce)`: every animation and transition off; everything shown static.
+11. If the entrance replays on a widget interaction (slider move, button click), it is limited to the page header, so
+    interacting never makes the page jump.
+
+### 4. Rules for the frontend during this redesign (from the 9 Dec brief)
+
+1. No new data or data file; no change to `app/loader.py` `ALLOWLIST` or `HIDDEN_KEYS`; no file read in `app/` except
+   through the loader. Anything that would need a new file or key stops the work for a question.
+2. No hand-typed result numbers: every number on screen comes from the loader as today. Home shows no result number.
+3. Nothing writes: no ledger write, no anchor, nothing changed under `data/`, no model, cloud or Ollama call. Both DB
+   mtimes are checked at the start and end of every part and must match to the second.
+4. No pip install or upgrade, no npm, no new package, no downloaded file. Nothing external: no http or https URL
+   except 127.0.0.1, no web font, no `@import`, no CDN, no remote image, no `<script>`, no `javascript:`, no `on*=`
+   event attribute, no `components.html`. Loader data and page text never go into raw HTML: numbers, takeaways and
+   labels are native elements, styled through CSS on their containers.
+5. `.streamlit/config.toml`: every existing key and value is kept; only `[theme]` keys the installed Streamlit
+   supports may be added (the existing `base` value: item 12, G1). `app/guard.py` is not changed; it checks only
+   `browser.gatherUsageStats`, `server.address`, `server.headless` and `server.showEmailPrompt`, so it accepts
+   `[theme]` keys.
+6. Page files, page names and page order stay as they are; no `st.navigation` restructure.
+7. Every honesty label stays word for word where it appears today (item 8).
+8. Browser checks only on 127.0.0.1:8501 with the Playwright browser if it is already available; afterwards the server
+   is stopped, the browser closed, any `.playwright-mcp/` folder deleted and port 8501 confirmed free.
+
+### 5. The one-file rule for CSS and SVG (`app/ui.py`)
+
+Custom CSS and static inline SVG live in one file only, `app/ui.py`, as module-level string constants. Found in
+Part 0 by reading the installed Streamlit 1.66.1 (package code and frontend bundle):
+
+- `st.html` exists. A body that holds only `<style>` tags (and comments) goes to the event container and takes no
+  space (`elements/html.py`, `_html_only_style_tags`). A string with `<` is never treated as a file path. Its
+  DOMPurify setting is `USE_PROFILES: {html: true}, FORCE_BODY: true`: `<style>` is kept, SVG is removed. So the CSS
+  goes in with `st.html`.
+- `st.markdown(..., unsafe_allow_html=True)` adds `rehype-raw` and no sanitizer, so inline SVG (with CSS animation
+  from the injected stylesheet) renders. The SVG constants have no blank line and no indented line, so Markdown never
+  cuts them into paragraphs or code blocks. Static, no-SVG pieces (the chain links of page 2) use `st.html`.
+- `st.container(key=...)` adds the CSS class `st-key-<key>` (characters other than letters, digits, `_` and `-`
+  become `-`). `st.container(border=...)`, `st.metric(border=...)`, `st.page_link` and `st.expander` exist.
+- Selectors used: `stApp`, `stHeader`, `stMain`, `stMainBlockContainer`, `stVerticalBlock`, `stHorizontalBlock`,
+  `stColumn`, `stElementContainer`, `stHeading`, `stMarkdownContainer`, `stCaptionContainer`, `stMetric`,
+  `stMetricLabel`, `stMetricValue`, `stSidebar`, `stSidebarNav`, `stSidebarNavLink` (with `aria-current="page"` on
+  the current page), `stButton` and `stBaseButton-secondary` / `stBaseButton-primary`, `stExpander`,
+  `stExpanderDetails`, `stSlider` (thumb `[data-dragging]`), `stAlert`, `stAlertContainer`, `stAlertContentInfo`,
+  `stAlertContentWarning`, `stAlertContentSuccess`, `stAlertContentError`, `stImage`, `stPageLink`, `stHtml`, and the
+  `.st-key-<key>` classes.
+- `app/ui.py` reads no file and imports nothing: Streamlit is passed in as `st`, as in `app/charts.py`, so importing
+  the views still imports no Streamlit. Pages reach it as `charts.ui` (charts imports it), so the tested import set of
+  every page stays `streamlit`, `app.charts`, `app.guard` and its views module.
+- Honesty boxes keep their Streamlit element type (`st.info` stays `st.info`, `st.warning` stays `st.warning`), so the
+  label tests still find them; the colour comes from a keyed wrapper: `limit` (Firedamp), `synthetic` (Bluebell),
+  `passed` (Safe air).
+
+### 6. Status words (Home "What works")
+
+"Shown live" (Canary pill), "Ran for real" (Chalk outline), "Locked test passed" (Safe air), "Measured" (Chalk
+outline), "Synthetic demo only" (Bluebell), "Designed, not run yet" (Slate). The pill always shows its word; a short
+legend explains the words.
+
+### 7. What-works rows (Home; words only, no numbers; each with a page link to its evidence)
+
+| # | Component | Status | Page | One line | Supported by (page text) |
+|---|---|---|---|---|---|
+| 1 | Scientist loop: propose, lock, run, record | Ran for real | 2 | Proposed, locked, ran and recorded its first experiments. | p2 takeaway: "The loop really ran: three hypotheses were proposed, locked by SHA-256 and run; ..." |
+| 2 | Pre-registration locked by SHA-256 before running | Ran for real | 2 | Each plan is hashed before anything runs. | p2: "its pre-registration (locked by its SHA-256 before anything runs)" |
+| 3 | Hash-chained ledger and anchor | Shown live | 2 | Press "Verify chain now": every hash is recomputed, read-only. | p2: "The check recomputes every hash from the database, read-only, each time you press the button." |
+| 4 | Blinded reviewer measured on canaries, controls and shams (RQ1) | Measured | 3 | Shows whether the reviewer can tell buggy runs from clean ones. | p3 takeaway: "Skeptic A flagged every run: ... so it cannot tell buggy from clean ..." |
+| 5 | Saboteur: bug classes, decoys, equal-length padding | Measured | 4 | Bugs in an obvious and a subtle tier; decoys and one script length remove the size cue. | p4 takeaway: "Ten bug classes, each with an obvious and a subtle version; decoys remove the size cue that the old design left."; p4: "every script is padded to one length" |
+| 6 | Ceiling check: a much larger reviewer against locked tests | Locked test passed | 5 | A much larger model passed every locked test: the task can be done. | p5 takeaway: "openai/gpt-oss-120b can do the task: all three locked tests passed." |
+| 7 | Tripwires: plain code checks | Locked test passed | 6 | Passed their locked test; B09 is not covered. | p6 takeaway: "The locked test passed: ..."; p6: "B09: not covered: no tripwire (plan section 5)" |
+| 8 | Trust numbers: pooled beside the worst class, decisive share D | Measured | 7 | Catch counts per class, the pooled count always beside the worst class, and the decisive share D. | p7 takeaway: "These are measured counts, used as RQ4 design inputs."; p7: "A pooled count is never shown without the reviewer's worst class beside it." |
+| 9 | Drift rules R1-R3 | Synthetic demo only | 7 | Shown on made-up records; not yet run on real reviews. | p7: "a synthetic demo, not data: made-up records in code"; p7 status: "design only (...)"; p8 step "Sentinel drift checks" (the review week) |
+| 10 | RQ4 hidden-truth test (bank sealed) | Designed, not run yet | 8 | The bank is built and sealed; nothing of it has been reviewed or shown. | p8: "The bank of runs is built and sealed; nothing of it has been reviewed or shown." |
+
+Row 5's "Measured" is the decoy size-feature proof; the catalog itself is a list. Row 8 shows counts, not Beta
+posteriors.
+
+### 8. Must-keep labels (page, exact text as rendered on 9 Dec 2026; file values in angle brackets)
+
+- Home, "What this demo shows": "**Shown:** finished, already-analysed work only. Every number carries its source file
+  and key." / "**Not shown:** the sealed hidden-truth bank for RQ4 and anything still blind. It stays sealed until its
+  review." / "**Read-only:** this app reads an allowlist of files and verifies the ledger read-only. It writes nothing
+  and calls no model."
+- Page 5: subheader "Breakdown (exploratory)"; box "<status>. Not part of the locked test." (today: "exploratory: not
+  pre-registered, small groups, decides nothing. Not part of the locked test."); table title "Canaries flagged per
+  class (exploratory)".
+- Page 6 takeaway: "The locked test passed: every chain canary fired, and <k> of <n> clean runs passed (the file counts
+  a clean run that fired or could not be verified as not passed)."
+- Page 6 limits: "**B09:** not covered: no tripwire (plan section 5); B09 canaries count as misses in the headline";
+  "**Held-out shapes:** not measured (Mission 6.2)"; "**Rule L1:** L1 plants and detects the same thing: true by
+  definition, not evidence"; "**Tripwire headline:** fired only; B06 obvious (the L1 rule) left out; specificity
+  counts fired and unverifiable"; "**Chain classes:** every canary except B09 (both tiers) and B06 obvious".
+- Page 6 box: "Read with care: **different batches (ceiling arm L and tripwire-test-1), not a paired comparison**.
+  Each side has its own runs, its own k of n and its own interval."
+- Page 7: "(a **rate used as a design input**)"; "A pooled count is never shown without the reviewer's worst class
+  beside it."; in each reviewer's column the metric "<reviewer>: pooled over the classes" with "<reviewer>: worst
+  class <class>" right under it; the rule L1 line "**tripwire_v1, class B06: rule L1's canaries are inside this
+  count**"; the drift status "**Status:** design only (...); ... the measured part is PROVISIONAL, dev rates ...".
+- Page 7 drift box: "The three charts below are a **synthetic demo, not data**: made-up records in code
+  (canary.drift.demo_scenarios), each built so that exactly one rule fires once."; each chart caption starts
+  "Synthetic demo, not data: ".
+- Page 7 widget: box "**Illustration, your inputs.** <formula>. The sliders start at made-up illustration values, not
+  results."; answer line "**Illustration, your inputs:** estimated share of buggy runs = <value>".
+- Page 8: box "**Design simulation, no data.** These numbers set up the RQ4 analysis before any review; none comes from
+  the sealed bank."; intro "The bank of runs is built and sealed; nothing of it has been reviewed or shown."
+
+### 9. Presentation rules this amendment changes
+
+1. Section 6, "Style: light theme, large type, every rate as "k of n" plus an interval, source captions, no
+   animation": now the dark Canary theme of item 1 with the CSS-only motion of item 3. Large type, "k of n" with an
+   interval and the sources of Amendment 1 are kept.
+2. `app/charts.py` chart style (light background, one muted colour plus a blue accent, orange second series): now
+   Anthracite or Seam background, the main series Canary, the others Slate or Bluebell, axes and gridlines readable on
+   Anthracite. No data change.
+3. The tests' "no raw HTML" rule (`unsafe_allow_html` and `st.html` banned on pages): pages keep the ban; raw HTML is
+   allowed only in `app/ui.py`, from module-level constants only.
+4. `.streamlit/config.toml` `[theme]`: from `base = "light"` to the dark Canary theme (only if G1 is answered yes).
+5. Amendment 1 item 2 ("one plain-words line under its title"): the takeaway stays the first Markdown line of the
+   page, now in a lit, Canary-edged box; a one-line question may sit between the title and the takeaway as a caption.
+6. Home: the line "1 Propose → 2 Lock → ..." and the numbered list become seven step cards on the track, with the same
+   names and texts.
+7. Sources table (Amendment 1 item 1): it **stays visible** at the end of every page, not in a collapsed expander,
+   restyled as a quiet card at body size. Reason: under each number only the short file name is shown, so this table
+   is the only place where every key is written out in full on screen; collapsed, the full key would be reachable
+   only by hovering.
+8. Alert colours by meaning (item 5): page 5's exploratory box becomes a limit (Firedamp) while staying `st.info`;
+   pages 7 and 8 synthetic and illustration boxes are Bluebell; page 6's box stays a caution (Firedamp).
+
+### 10. Tests
+
+New tests, slow marker only, in `tests/test_frontend_polish.py`: (a) every `st.page_link` target on Home exists;
+(b) `unsafe_allow_html` and `st.html` appear only in `app/ui.py`; its HTML and CSS constants hold no http or https URL
+(except 127.0.0.1 or localhost), no `@import`, no `url(` except `data:`, no `<script`, no `javascript:`, no `on...=`
+attribute, and no f-string or `.format` with loader data; no `.py` file in `app/` uses `components.html`; (c) every
+must-keep label of item 8 is still in its page's rendered text (AppTest); (d) the CSS has a
+`prefers-reduced-motion` block. The fast suite stays exactly 1607 passed and 1 skipped.
+
+Existing tests expected to change, only for wording or layout changed on purpose:
+- fast `tests/test_app_trust_next.py::test_page_eight_steps_rest_on_quoted_headings`: expects "B3, in your window",
+  which the page 8 wording change replaces.
+- slow `tests/test_app_pages.py::test_home_numbers_the_seven_steps_with_arrows_and_writes_them_at_body_size`: the
+  arrow line becomes step cards; the check that keeps the steps numbered 1-7, in order, with the same names and with
+  body-size text (not captions) is kept.
+- fast `tests/test_app_loader.py::test_home_renders_its_title_and_no_error`: only its expected title string, and
+  only if G3 is answered "Canary"; its no-error and opened-files checks are unchanged.
+
+No test about the allowlist, hidden keys, no writes, sources, offline, pooled-with-worst or labels is changed.
+
+### 11. Known limits
+
+- The stored RQ1 figures (`eval/figures/rq1_*.png`) are light images; they are not re-drawn (no new files) and are
+  shown inside a Seam card.
+- Page 8's reader-addressed wording ("in your window", "after your go") becomes student-neutral; the label
+  "illustration, your inputs" is a must-keep label and stays.
+
+### 12. Open at the go (Balaji)
+
+- **G1** `.streamlit/config.toml` already has `[theme]` with `base = "light"`. The dark theme changes that existing
+  value: yes or no.
+- **G2** The 1.66.1 docs give the font value as "sans-serif" (not "sans serif"); `headingFont` and `codeFont` take
+  "sans-serif", "serif", "monospace", a `[[theme.fontFaces]]` family or a URL. Plan: `font = "sans-serif"`; set
+  `headingFont` and `codeFont` to the local font lists only if the browser shows they work; the CSS in `app/ui.py`
+  sets the type tokens either way.
+- **G3** Home title: "Canary" (the H12 test's expected string changes) or keep "Canary: a lab that measures its own
+  reviewer" (no test change).
+- **G4** Hero story wording (rule 11 check): see the Part 0 printout; the example sentences claim more than what has
+  run, so narrowed wording is proposed.
+- **G5** Page 8 has a third reader-addressed phrase, "in short sessions in your own window": change it to "in the
+  student's own window" too, or leave it.

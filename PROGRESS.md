@@ -124,6 +124,15 @@ Then B3 in the student's window (first confirm the Google Drive copies of the 20
 and back up `data/`), then B4, B5, B6. See "Row 10 B2" below, with the notes carried forward. `rq4-bank-1` stays
 blind: no per-run truth or sealed-table row of it is read or printed before its review.
 
+### 9 Dec 2026 decisions (Balaji)
+- No research work (no B3) before the review. The review is on Tue 15 Dec 2026.
+- Work days: Wed 9 Dec and Sun 13 Dec. Freeze: Mon 14 Dec.
+- Today (9 Dec): the visual redesign (`docs/plans/demo_frontend.md` Amendment 2, "Canary in the coal mine"), the Home
+  "What works" map and a full check. Part 0 (read-only checks and the amendment text) is done; the build (Parts 1-5)
+  waits for Balaji's go and the open points G1-G5 of Amendment 2 item 12.
+- No ledger writes until after the review: the ledger stays at 5033 entries, anchor head `c00ed30e4e0c`.
+- B3-B6 move to after the review.
+
 ### Demo frontend, Part 3b (2026-12-06, Opus): pages 2, 7, 8, README; timing record
 - **Commits** (pushed 2026-12-06 together with the PROGRESS commit `ba76893`: `6cced40..ba76893`):
   - `cb6eb52` Demo frontend part 3b: takeaway fixes, RQ1 figures, design amendment 1
