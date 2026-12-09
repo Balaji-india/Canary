@@ -200,6 +200,10 @@ TRACK_CSS = (
     "padding:.4rem 0 1.4rem;}"
     "@media (min-width:1500px){.st-key-cn-track{grid-template-columns:repeat(7,minmax(0,1fr));}}"
     "@media (max-width:760px){.st-key-cn-track{grid-template-columns:repeat(2,minmax(0,1fr));}}"
+    # each card fills its grid cell, so the rail segments of one row line up
+    ".st-key-cn-track>[data-testid='stLayoutWrapper'],.st-key-cn-works>[data-testid='stLayoutWrapper']"
+    "{align-self:stretch;height:auto;}"
+    "[class*='st-key-cn-step-'],[class*='st-key-cn-work-']{height:100%;}"
     "[class*='st-key-cn-step-']{position:relative;overflow:visible;}"
     "[class*='st-key-cn-step-'] p{font-size:.98rem;}"
     "[class*='st-key-cn-step-']::after{content:'';position:absolute;left:-.6rem;right:-.6rem;bottom:-1.35rem;"
@@ -286,7 +290,7 @@ HERO = "".join((
     "<line x1='218' y1='133' x2='218' y2='171' stroke='#C99A1E' stroke-width='2'/>",
     "<line x1='230' y1='133' x2='230' y2='171' stroke='#C99A1E' stroke-width='2'/>",
     "<rect x='203' y='171' width='42' height='8' rx='3' fill='#C99A1E'/>",
-    "<g transform='translate(292 70)'>",
+    "<g transform='translate(294 63) scale(1.3)'>",
     "<polygon points='18,3 45,-7 47,4 22,12' fill='#C99A1E'/>",
     "<ellipse cx='0' cy='0' rx='24' ry='19' fill='#F7D23E'/>",
     "<ellipse cx='-6' cy='7' rx='14' ry='8' fill='#FFE9A8' opacity='.55'/>",

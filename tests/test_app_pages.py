@@ -498,23 +498,25 @@ def test_a_row_of_more_than_three_values_is_refused():
 
 @pytest.mark.slow
 def test_home_numbers_the_seven_steps_with_arrows_and_writes_them_at_body_size(streamlit_options):
-    """The loop's steps numbered 1-7 with an arrow between them, and each step's text as body text (not a caption)."""
+    """The loop's steps numbered 1-7, in order, and each step's text as body text (not a caption).
+    Amendment 2 (9 Dec 2026; layout changed on purpose): the arrow line and the numbered list became seven step cards
+    on the track; each card shows '**<n>. <name>**' and then the step's text as its own Markdown block. The checks
+    stay: seven steps, numbered 1-7 in order, the same names, every text at body size and none as a caption."""
     import re
     from streamlit.testing.v1 import AppTest
     streamlit_options(SAFE_OPTIONS)
     at = AppTest.from_file(str(APP_DIR / "Home.py"), default_timeout=60).run()
     assert not at.exception and len(at.error) == 0
     md = [m.value for m in at.markdown]
-    (flow,) = [m for m in md if m.startswith("#### ")]
-    names = [re.sub(r"^\d+ ", "", part) for part in flow[len("#### "):].split(" → ")]
-    assert len(names) == 7 and flow.count("→") == 6
-    assert [part.split(" ")[0] for part in flow[len("#### "):].split(" → ")] == [str(i) for i in range(1, 8)]
-    (steps,) = [m for m in md if m.startswith("1. ")]
-    lines = steps.split("\n")
-    assert [line.split(". ", 1)[0] for line in lines] == [str(i) for i in range(1, 8)]
-    assert [line.split("**")[1].rstrip(":") for line in lines] == names
+    heads = [i for i, m in enumerate(md) if re.fullmatch(r"\*\*\d+\. [^*]+\*\*", m)]
+    assert len(heads) == 7
+    assert [md[i][2:].split(".", 1)[0] for i in heads] == [str(i) for i in range(1, 8)]
+    names = [md[i][2:-2].split(". ", 1)[1] for i in heads]
+    assert names == ["Propose", "Lock", "Run", "Blind", "Review", "Decide in code", "Record"]
+    texts = [md[i + 1] for i in heads]
+    assert all(t and not t.startswith(("**", "#")) for t in texts)
     captions = [c.value for c in at.caption]
-    assert not [c for c in captions for line in lines if line.split(":** ", 1)[1] in c]
+    assert not [c for c in captions for t in texts if t in c]
 
 
 # ---- Part 3b (F3): page 3's stored RQ1 figures at the full content width ----------------------------------------

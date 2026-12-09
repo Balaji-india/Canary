@@ -505,7 +505,7 @@ def test_home_renders_its_title_and_no_error(streamlit_options, opened):
     streamlit_options(SAFE_OPTIONS)
     at = run_home()
     assert not at.exception
-    assert [t.value for t in at.title] == ["Canary: a lab that measures its own reviewer"]
+    assert [t.value for t in at.title] == ["Canary"]  # Amendment 2, G3 (9 Dec 2026): the hero title
     assert len(at.error) == 0
     repo_files = {p.relative_to(REPO).as_posix() for p in checked(opened, REPO)}
     assert repo_files <= {"app/Home.py", ".streamlit/config.toml"}
