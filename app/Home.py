@@ -60,6 +60,60 @@ with ui.box(st, "track"):
             st.markdown(f"**{number}. {name}**")
             st.markdown(text)
 
+# Amendment 2 item 7: what works, in words only (no numbers), each with its status word and a link to its evidence.
+# Every status and line was checked against PROGRESS.md and the evidence page's own text on 9 Dec 2026.
+WORKS = [
+    ("Scientist loop: propose, lock, run, record", "Ran for real",
+     "Proposed, locked, ran and recorded its first experiments.", "pages/2_Lab_notebook.py", "Lab notebook"),
+    ("Pre-registration locked by SHA-256 before running", "Ran for real",
+     "Each plan is hashed before anything runs.", "pages/2_Lab_notebook.py", "Lab notebook"),
+    ("Hash-chained ledger and anchor", "Shown live",
+     "Press Verify chain now: every hash is recomputed, read-only.", "pages/2_Lab_notebook.py", "Lab notebook"),
+    ("Blinded reviewer measured on canaries, controls and shams (RQ1)", "Measured",
+     "Shows whether the reviewer can tell buggy runs from clean ones.", "pages/3_RQ1.py", "RQ1"),
+    ("Saboteur: bug classes, decoys, equal-length padding", "Measured",
+     "Bugs in an obvious and a subtle tier; decoys and one script length remove the size cue.",
+     "pages/4_Bugs_and_controls.py", "Bugs and controls"),
+    ("Ceiling check: a much larger reviewer against locked tests", "Locked test passed",
+     "A much larger model passed every locked test: the task can be done.", "pages/5_Ceiling.py", "Ceiling"),
+    ("Tripwires: plain code checks", "Locked test passed",
+     "Passed their locked test; B09 is not covered.", "pages/6_Tripwires.py", "Tripwires"),
+    ("Trust numbers: pooled beside the worst class, decisive share D", "Measured",
+     "Catch counts per class, the pooled count always beside the worst class, and the decisive share D.",
+     "pages/7_Trust_and_drift.py", "Trust and drift"),
+    ("Drift rules R1-R3", "Synthetic demo only",
+     "Shown on made-up records; not yet run on real reviews.", "pages/7_Trust_and_drift.py", "Trust and drift"),
+    ("RQ4 hidden-truth test (bank sealed)", "Designed, not run yet",
+     "The bank is built and sealed; nothing of it has been reviewed or shown.", "pages/8_What_comes_next.py",
+     "What comes next"),
+]
+LEGEND = ("**Shown live:** works on screen during the demo. **Ran for real:** ran on real runs and is recorded in "
+          "the ledger. **Locked test passed:** passed a test whose bars were fixed before the run. **Measured:** "
+          "measured on already-analysed runs. **Synthetic demo only:** shown on made-up records only. **Designed, "
+          "not run yet:** planned and written down; not run yet.")
+
+st.subheader("What works")
+with ui.box(st, "legend-row"):
+    with st.container(horizontal=True, key="cn-legend"):
+        for word in ui.STATUS_WORDS:
+            ui.status_pill(st, word, "legend")
+    st.markdown(LEGEND)
+with ui.box(st, "works"):
+    for number, (name, status, line, page, page_name) in enumerate(WORKS, start=1):
+        with ui.box(st, f"work-{number}"):
+            st.markdown(f"**{name}**")
+            ui.status_pill(st, status, str(number))
+            st.markdown(line)
+            st.page_link(page, label=f"See it: {page_name}")
+
+st.subheader("Live parts of this demo")
+with ui.box(st, "live"):
+    st.markdown(
+        "- **Page 2, Verify chain now:** a separate read-only check that recomputes every hash of the ledger each "
+        "time you press it.\n"
+        "- **The drift rules, in a second window:** `.venv\\Scripts\\python.exe -B -m canary.drift --demo` fires "
+        "R1, R2 and R3 once each on synthetic records. No ledger, no model, no sealed table; it writes nothing.")
+
 st.subheader("What this demo shows")
 with ui.box(st, "shows"):
     st.markdown(

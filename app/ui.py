@@ -162,7 +162,9 @@ BOXES_CSS = (
     "[class*='st-key-cn-pill-locked-test-passed'] p{background:var(--cn-safe);color:var(--cn-anthracite);}"
     "[class*='st-key-cn-pill-synthetic-demo-only'] p{background:var(--cn-blue);color:var(--cn-anthracite);}"
     "[class*='st-key-cn-pill-designed-not-run-yet'] p{background:var(--cn-slate);color:var(--cn-anthracite);}"
-    ".st-key-cn-legend{flex-wrap:wrap;gap:.5rem;}"
+    ".st-key-cn-legend{flex-wrap:wrap;gap:.5rem;margin-bottom:.35rem;}"
+    ".st-key-cn-legend>*{flex:0 0 auto;width:auto;}"
+    "[class*='st-key-cn-pill-'] p{white-space:nowrap;}"
     # Home hero text and the compact statements box
     ".st-key-cn-lead p{font-family:var(--cn-head);font-size:1.35rem;color:var(--cn-canary);}"
     ".st-key-cn-idea p{color:var(--cn-glow);font-style:italic;}"
