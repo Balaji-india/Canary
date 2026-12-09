@@ -2,6 +2,7 @@
 removes the per-run records before this page could see them. Every number comes from app.views with its source.
 Part 3a: a takeaway line, Skeptic A shown once (beside Skeptic B), a Sources table at the bottom.
 Part 3b (F3): the stored figures at the full content width.
+Amendment 2: the Canary look; the intro's definitions as a short list (no sentence dropped).
 Design: docs/plans/demo_frontend.md section 6.
 """
 import streamlit as st
@@ -11,16 +12,19 @@ from app import charts, guard, views
 st.set_page_config(page_title="Canary: RQ1", layout="wide")
 
 guard.require_safe(st)
+charts.ui.apply_theme(st)  # Amendment 2: the Canary look (app/ui.py, reached as charts.ui)
 
-st.title("RQ1: can a small local reviewer tell buggy runs from clean ones?")
+charts.ui.page_header(st, "RQ1: can a small local reviewer tell buggy runs from clean ones?")
 view = charts.load(st, views.rq1)
 charts.takeaway(st, view["takeaway"])
 
 st.markdown(
     "The reviewer saw blinded scripts: canaries (a planted bug), controls (clean) and shams (clean, cosmetic changes "
-    "only). It did not know which was which. **Recall** is how many canaries it flagged; **specificity** is how many "
-    "clean runs it passed. **Youden's J** is recall plus specificity minus one: near zero means the reviewer cannot "
-    "tell buggy runs from clean ones, however often it flags.")
+    "only). It did not know which was which.\n\n"
+    "- **Recall** is how many canaries it flagged.\n"
+    "- **Specificity** is how many clean runs it passed.\n"
+    "- **Youden's J** is recall plus specificity minus one: near zero means the reviewer cannot tell buggy runs from "
+    "clean ones, however often it flags.")
 charts.note(st, view["batch"])
 charts.row(st, view["counts"])
 
