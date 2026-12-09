@@ -142,6 +142,9 @@ BOXES_CSS = (
     "[class*='st-key-cn-passed-'] [data-testid='stMetricValue']{color:var(--cn-safe);}"
     "[class*='st-key-cn-limit-'] [data-testid='stMetric']{border-color:var(--cn-fire);"
     "box-shadow:var(--cn-shadow),inset 4px 0 0 var(--cn-fire);}"
+    # limits written as lines (page 6 coverage and rule L1, page 7 drift status): a coral edge beside their words
+    "[class*='st-key-cn-limit-notes']{border-left:4px solid var(--cn-fire);background:rgba(242,104,91,.06);"
+    "border-radius:10px;padding:.5rem .9rem;}"
     # the takeaway: a lit, Canary-edged box right under the page header
     ".st-key-cn-takeaway{background:linear-gradient(95deg,rgba(247,210,62,.13),rgba(38,42,51,.92) 62%);"
     "border:1px solid rgba(247,210,62,.42);border-left:5px solid var(--cn-canary);border-radius:14px;"

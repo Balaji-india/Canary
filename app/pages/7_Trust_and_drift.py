@@ -3,6 +3,8 @@ each reviewer labelled with the analysed batches it came from (change C7), the w
 the decisive share D and G10; drift: the design study's status and reproduction checks (decision 4) and the synthetic
 R1-R3 demo; a Rogan-Gladen widget, an illustration with your inputs (C8). Every file value comes from
 app.more_views with its source. Design: docs/plans/demo_frontend.md (section 6, decisions 4-5, C7, C8; amendment 1).
+Amendment 2: the Canary look; the synthetic demo and the illustration boxes in Bluebell (still st.info), word for
+word; the drift status (provisional) in the limit colour.
 """
 import streamlit as st
 
@@ -11,8 +13,9 @@ from app import charts, guard, more_views
 st.set_page_config(page_title="Canary: trust and drift", layout="wide")
 
 guard.require_safe(st)
+charts.ui.apply_theme(st)  # Amendment 2: the Canary look (app/ui.py, reached as charts.ui)
 
-st.title("Trust and drift: how much to trust each reviewer, and would we notice a change?")
+charts.ui.page_header(st, "Trust and drift: how much to trust each reviewer, and would we notice a change?")
 view = charts.load(st, more_views.trust_and_drift)
 charts.takeaway(st, view["takeaway"])
 
@@ -48,17 +51,20 @@ charts.notes_line(st, [d["rule"], d["batches"]])
 
 st.subheader("Drift")
 dr = view["drift"]
-charts.note(st, dr["status"])
+with charts.ui.limit(st, "notes-drift"):
+    charts.note(st, dr["status"])
 charts.table(st, dr["reproduction"])
-st.info("The three charts below are a **synthetic demo, not data**: made-up records in code "
-        "(canary.drift.demo_scenarios), each built so that exactly one rule fires once.")
+with charts.ui.synthetic(st, "drift"):
+    st.info("The three charts below are a **synthetic demo, not data**: made-up records in code "
+            "(canary.drift.demo_scenarios), each built so that exactly one rule fires once.")
 for demo in dr["demo"]:
     charts.figure(st, charts.demo_chart(demo), demo.caption)
 
 st.subheader("Rogan-Gladen: from a flag rate to a share of buggy runs")
 ill = more_views.ILLUSTRATION
-st.info(f"**{more_views.ILLUSTRATION_LABEL.capitalize()}.** {charts.escape(ill['formula'])}. The sliders start at "
-        "made-up illustration values, not results.")
+with charts.ui.synthetic(st, "illustration"):
+    st.info(f"**{more_views.ILLUSTRATION_LABEL.capitalize()}.** {charts.escape(ill['formula'])}. The sliders start "
+            "at made-up illustration values, not results.")
 left, middle, right = st.columns(3)
 with left:
     se = st.slider("Se: share of buggy runs flagged", ill["low"], ill["high"], ill["se"], ill["step"])
