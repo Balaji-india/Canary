@@ -13,9 +13,12 @@ never saved to disk: `st.pyplot` renders it into memory. Each chart is drawn at 
 about two-thirds of the page at 1366x768 with the sidebar open) and a height capped so it fits one screen. Each
 interval is an error bar from the file's low end to its high end; the dot is the file's own point estimate. Style
 (design section 6): light background, large type, one muted colour (intervals, text) plus one accent (points,
-reference lines), no animation.
+reference lines), no animation. Amendment 2 (9 Dec 2026, "Canary in the coal mine"): the charts are drawn on Seam
+(the card colour of the dark theme), the main series in Canary, the others in Slate or Bluebell, limits in Firedamp,
+axes and text in Chalk. Only colours changed: data, sizes and the Agg backend are as before.
 
-Streamlit is passed in as `st` (like `guard.require_safe`), so this module does not import it.
+Streamlit is passed in as `st` (like `guard.require_safe`), so this module does not import it. The look of the pages
+(stylesheet, keyed boxes, the hero) lives in `app.ui`; pages reach it as `charts.ui`.
 """
 from __future__ import annotations
 
@@ -26,12 +29,15 @@ matplotlib.use("Agg")
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402  (after choosing the backend)
 from matplotlib.figure import Figure  # noqa: E402
 
-from app import views  # noqa: E402
+from app import ui, views  # noqa: E402
 
-MUTED = "#8b929c"
-ACCENT = "#1f5fbf"
-SECOND = "#c2571a"  # the second series of a paired chart (the old design on page 4)
-INK = "#222831"
+MUTED = ui.SLATE  # intervals
+ACCENT = ui.CANARY  # the main series: points, the reference line
+SECOND = ui.BLUEBELL  # the second series of a paired chart (the old design on page 4)
+LIMIT = ui.FIREDAMP  # a limit line (the R1 limit of the synthetic drift demo)
+INK = ui.CHALK  # axis labels, ticks, titles, legend text
+PAPER = ui.SEAM  # figure and axes background
+GRID = ui.LINE  # gridlines and axis lines
 FONT = 12
 CHANCE_AUC = 0.5  # an AUC of one half: the feature does not separate buggy from clean runs (a definition, no result)
 MAX_PER_ROW = 3  # at most three numbers side by side (design section 6)
@@ -59,6 +65,7 @@ def chart_height(rows: int, per_row: float = ROW_IN) -> float:
 def _axes(fig: Figure, labels: list[str], *, xlabel: str, title: str, reference: float | None,
           reference_label: str, xlim: tuple[float, float]):
     ax = fig.add_subplot()
+    dark_axes(ax)
     if reference is not None:
         ax.axvline(reference, color=ACCENT, linestyle="--", linewidth=1.5, label=reference_label or None)
     ax.set_yticks(range(len(labels)), labels, fontsize=FONT)
@@ -67,13 +74,21 @@ def _axes(fig: Figure, labels: list[str], *, xlabel: str, title: str, reference:
     ax.set_xlim(xlim[0] - pad, xlim[1] + pad)
     ax.set_xlabel(xlabel, fontsize=FONT, color=INK)
     ax.tick_params(axis="x", labelsize=FONT - 1, colors=INK)
-    ax.grid(axis="x", color="#e6e8eb")
+    ax.grid(axis="x", color=GRID)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     if title:
         ax.set_title(title, fontsize=FONT + 1, color=INK, loc="left")
     return ax
+
+
+def dark_axes(ax) -> None:
+    """Amendment 2: Seam background, Chalk ticks and labels, hairline axes (readable on the dark page)."""
+    ax.set_facecolor(PAPER)
+    ax.tick_params(axis="both", colors=INK)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(GRID)
 
 
 def _interval(ax, y: float, point: float | None, low: float, high: float, colour: str, marker: str,
@@ -89,14 +104,14 @@ def interval_chart(rows: list[tuple[str, float | None, float, float]], *, xlabel
                    reference: float | None = None, reference_label: str = "", xlim: tuple[float, float] = (0, 1)
                    ) -> Figure:
     """One horizontal row per (label, point, low, high), top to bottom. All four values come from a file."""
-    fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(rows))), dpi=PX_PER_INCH, facecolor="white")
+    fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(rows))), dpi=PX_PER_INCH, facecolor=PAPER)
     FigureCanvasAgg(fig)
     ax = _axes(fig, [r[0] for r in rows], xlabel=xlabel, title=title, reference=reference,
                reference_label=reference_label, xlim=xlim)
     for y, (_, point, low, high) in enumerate(rows):
         _interval(ax, y, point, low, high, ACCENT, "o")
     if reference_label:
-        ax.legend(loc="lower right", fontsize=FONT - 1, frameon=False)
+        ax.legend(loc="lower right", fontsize=FONT - 1, frameon=False, labelcolor=INK)
     fig.tight_layout()
     return fig
 
@@ -109,14 +124,15 @@ def paired_chart(labels: list[str], series: list[tuple[str, list[tuple[float | N
     if len(series) != 2 or any(len(points) != len(labels) for _, points in series):
         raise ValueError("a paired chart takes two series with one point per label")
     fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(labels), per_row=ROW_IN * 1.5)), dpi=PX_PER_INCH,
-                 facecolor="white")
+                 facecolor=PAPER)
     FigureCanvasAgg(fig)
     ax = _axes(fig, labels, xlabel=xlabel, title=title, reference=reference, reference_label=reference_label,
                xlim=xlim)
     for (name, points), offset, colour, marker in zip(series, (-0.17, 0.17), (ACCENT, SECOND), ("o", "s")):
         for y, (point, low, high) in enumerate(points):
             _interval(ax, y + offset, point, low, high, colour, marker, label=name if y == 0 else None)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=3, fontsize=FONT - 1, frameon=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=3, fontsize=FONT - 1, frameon=False,
+              labelcolor=INK)
     fig.tight_layout()
     return fig
 
@@ -258,8 +274,9 @@ def exploratory_banner(status: views.Num) -> str:
 
 
 def takeaway(st, t: views.Takeaway) -> None:
-    """The page's one-line takeaway, in bold, right under the title."""
-    st.markdown(f"**{escape(t.text)}**")
+    """The page's one-line takeaway, in bold, right under the page header, in the lit takeaway box (Amendment 2)."""
+    with ui.box(st, "takeaway"):
+        st.markdown(f"**{escape(t.text)}**")
 
 
 def cells(row_: tuple) -> list[str]:
@@ -307,15 +324,16 @@ SOURCES_COLUMNS = ("Shown as", "File", "Key")
 
 
 def sources(st, view) -> None:
-    """The Sources table at the bottom of every page: each shown value's file and its keys, written out in full."""
-    st.subheader("Sources")
-    st.markdown(md_table(SOURCES_COLUMNS, views.source_rows(view)))
+    """The Sources table at the bottom of every page: each shown value's file and its keys, written out in full. It
+    stays visible (Amendment 2 item 9.7), in a quiet card."""
+    sources_from_rows(st, views.source_rows(view))
 
 
 def sources_from_rows(st, rows: list[tuple[str, str, str]]) -> None:
     """The same Sources table from rows already built (pages 2, 7 and 8: `more_views.source_rows`)."""
-    st.subheader("Sources")
-    st.markdown(md_table(SOURCES_COLUMNS, rows))
+    with ui.box(st, "sources"):
+        st.subheader("Sources")
+        st.markdown(md_table(SOURCES_COLUMNS, rows))
 
 
 # ---- Part 3b: pages 7 and 8 (counts with a design-input rate, pooled sums, the synthetic drift demo) ---------------
@@ -337,12 +355,13 @@ def show_pooled(st, pooled) -> None:
 def demo_chart(dc) -> Figure:
     """One rule of the synthetic drift demo: a bar per slice (its count), the R1 limit (dashed) and the R2 limit
     (dotted), the slice where the rule fires marked. Everything comes from `canary.drift.demo_scenarios`."""
-    fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(dc.counts))), dpi=PX_PER_INCH, facecolor="white")
+    fig = Figure(figsize=(FIG_WIDTH_IN, chart_height(len(dc.counts))), dpi=PX_PER_INCH, facecolor=PAPER)
     FigureCanvasAgg(fig)
     ax = fig.add_subplot()
+    dark_axes(ax)
     xs = list(range(len(dc.counts)))
     ax.bar(xs, dc.counts, color=[ACCENT if x == dc.fired_at else MUTED for x in xs], width=0.6)
-    ax.axhline(dc.r1, color=SECOND, linestyle="--", linewidth=1.5, label=dc.r1_label)
+    ax.axhline(dc.r1, color=LIMIT, linestyle="--", linewidth=1.5, label=dc.r1_label)
     ax.axhline(dc.r2, color=INK, linestyle=":", linewidth=1.5, label=dc.r2_label)
     ax.set_xticks(xs, [str(x) for x in xs], fontsize=FONT - 1)
     ax.set_ylim(0, max(dc.per_slice, max(dc.counts)) + 0.5)
@@ -351,7 +370,7 @@ def demo_chart(dc) -> Figure:
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     ax.set_title(dc.chart_title, fontsize=FONT + 1, color=INK, loc="left")
-    ax.legend(loc="upper left", fontsize=FONT - 1, frameon=False)
+    ax.legend(loc="upper left", fontsize=FONT - 1, frameon=False, labelcolor=INK)
     fig.tight_layout()
     return fig
 

@@ -15,4 +15,15 @@ runOnSave = false
 toolbarMode = "minimal"
 
 [theme]
-base = "light"
+# Amendment 2 (docs/plans/demo_frontend.md): the dark "Canary in the coal mine" theme. Presentation only; the guard
+# never reads these keys. Fonts and the rest of the design tokens are set by the CSS in app/ui.py.
+base = "dark"
+primaryColor = "#F7D23E"
+backgroundColor = "#1A1D24"
+secondaryBackgroundColor = "#262A33"
+textColor = "#F4EFE1"
+font = "sans-serif"
+borderColor = "#3A3F4B"
+# Checked in the browser on 9 Dec 2026: the heading font list is honoured. codeFont is left out (not shown
+# to work); the CSS in app/ui.py sets the code font.
+headingFont = "Bahnschrift, Segoe UI, sans-serif"

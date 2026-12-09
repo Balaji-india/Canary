@@ -475,3 +475,22 @@ No test about the allowlist, hidden keys, no writes, sources, offline, pooled-wi
   run, so narrowed wording is proposed.
 - **G5** Page 8 has a third reader-addressed phrase, "in short sessions in your own window": change it to "in the
   student's own window" too, or leave it.
+
+**Answers** (each answered by Balaji, 9 Dec 2026, with the go):
+- **G1** answered by Balaji, 9 Dec 2026: yes, `[theme] base` changes from "light" to "dark" (presentation only); every
+  other existing key and value is kept.
+- **G2** answered by Balaji, 9 Dec 2026: as planned, `font = "sans-serif"`; `headingFont` and `codeFont` only if the
+  browser shows they work; the CSS in `app/ui.py` sets the type tokens either way. Browser check (Part 1, 9 Dec): the
+  `headingFont` list is honoured (the computed h1 family starts "Bahnschrift, "Segoe UI", sans-serif"), so it is set;
+  `codeFont` was not shown to work (no code element on the pages; an inserted one computed "monospace"), so it is
+  left out.
+- **G3** answered by Balaji, 9 Dec 2026: Home title "Canary"; only the expected title string of
+  `tests/test_app_loader.py::test_home_renders_its_title_and_no_error` changes (its no-error and opened-files checks
+  stay). Directly under the title, the first line of the story: "A lab that measures its own reviewer."
+- **G4** answered by Balaji, 9 Dec 2026: the narrowed wording, exactly: "Canary is a small AI scientist that measures
+  its own reviewer: it gives the reviewer known-buggy and known-clean runs, blinded, so it knows how well the reviewer
+  catches bugs, and only code decides verdicts and numbers." and "The idea: like a canary in a coal mine, it should
+  warn early when the checking goes wrong." Also in Home's existing intro only the words "always knows" become
+  "measures" ("so it measures its reviewer's real catch rate and false-alarm rate").
+- **G5** answered by Balaji, 9 Dec 2026: yes, "in short sessions in your own window" becomes "in short sessions in the
+  student's own window".

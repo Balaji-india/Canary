@@ -594,13 +594,15 @@ def what_comes_next(root=None) -> dict:
     steps = [
         Step("Before the week, steps B3 to B6", "Build the last pieces and lock them before any review:",
              (h["week"],), (
-                 "B3, in your window: build the small top-up batch rq4-b09 with its gates and checks, write its "
-                 "tripwire records, verify the ledger and anchor it.",
+                 "B3, in the student's own window: build the small top-up batch rq4-b09 with its gates and checks, "
+                 "write its tripwire records, verify the ledger and anchor it.",
                  "B4: the analysis code (eval/rq4.py), tested on made-up data and run only in its dry mode.",
                  "B5: the RQ4 lock code (eval/rq4_lock.py) and its manifest.",
-                 "B6: the locked plan, its SHA-256 and a git tag, after your go. RQ4 is locked before any analysis.")),
+                 "B6: the locked plan, its SHA-256 and a git tag, after the student's go-ahead. RQ4 is locked "
+                 "before any analysis.")),
         Step("The review week", "The sealed bank rq4-bank-1 is reviewed blind by the LLM reviewer in a fixed order, "
-             "with rq4-b09 spread through it, in short sessions in your own window.", (h["order"], h["design"])),
+             "with rq4-b09 spread through it, in short sessions in the student's own window.",
+             (h["order"], h["design"])),
         Step("Sentinel drift checks", "A fixed set of runs reviewed before is asked again at the opening and at the "
              "close of the week, so a reviewer that changes mid-week is noticed.", (h["week"],)),
         Step("Then the analysis, once", "The estimator gets only the reviewer's flags; code compares its interval "

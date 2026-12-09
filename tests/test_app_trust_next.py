@@ -270,7 +270,9 @@ def test_page_eight_steps_rest_on_quoted_headings(next_view):
     titles = [s.title for s in next_view["steps"]]
     assert titles == ["Before the week, steps B3 to B6", "The review week", "Sentinel drift checks",
                       "Then the analysis, once"]
-    assert [p.split(":")[0] for p in next_view["steps"][0].points] == ["B3, in your window", "B4", "B5", "B6"]
+    # Amendment 2 (9 Dec 2026): the reader-addressed "in your window" became student-neutral on purpose.
+    assert [p.split(":")[0] for p in next_view["steps"][0].points] == [
+        "B3, in the student's own window", "B4", "B5", "B6"]
     assert all(s.cites for s in next_view["steps"])
     t = next_view["takeaway"]
     assert t.text == ("After 15 Dec, the sealed bank is reviewed blind in a fixed order, sentinel checks watch for "
