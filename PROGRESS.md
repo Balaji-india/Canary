@@ -133,6 +133,17 @@ blind: no per-run truth or sealed-table row of it is read or printed before its 
 - No ledger writes until after the review: the ledger stays at 5033 entries, anchor head `c00ed30e4e0c`.
 - B3-B6 move to after the review.
 
+### Demo frontend, Amendment 2 build (9 Dec 2026, Opus): "Canary in the coal mine" redesign, not pushed
+- **Commits** (local only, no push): `3616456` theme, design system, page 8 wording; `48a8850` Home hero and 7-step
+  loop; `63864fd` Home What works map and live parts; `07571e3` pages 2-4; `537bb8c` pages 5-8; then the checks
+  commit (new slow tests `tests/test_frontend_polish.py`, this entry).
+- **Checks:** fast suite 1607 passed, 1 skipped; slow suite 337 passed, 3 skipped, 0 failed; one-off AppTest of all
+  8 real pages 0 exceptions, 0 `st.error`; page 2 verify OK (5033 entries, anchor match, head c00ed30e4e0c); page 7
+  sliders move; browser network 127.0.0.1 only, console errors none, text contrast at least 4.5:1, reduced motion
+  stops every animation. Both lock checks OK and both DB mtimes unchanged at the start and end of every part.
+- **Full record:** `C:\Users\Balaji Keerthi\ui_build_printout.txt`; screenshots in `C:\Users\Balaji Keerthi\canary_ui_shots\`.
+- **Next:** Balaji reviews the screenshots and the printout, then decides on the push; rehearsal Sun 13 Dec.
+
 ### Demo frontend, Part 3b (2026-12-06, Opus): pages 2, 7, 8, README; timing record
 - **Commits** (pushed 2026-12-06 together with the PROGRESS commit `ba76893`: `6cced40..ba76893`):
   - `cb6eb52` Demo frontend part 3b: takeaway fixes, RQ1 figures, design amendment 1
